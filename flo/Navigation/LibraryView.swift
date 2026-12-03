@@ -171,7 +171,7 @@ struct LibraryView: View {
             .customFont(.subheadline)
             .multilineTextAlignment(.center)
 
-          }.padding(.horizontal, 20).foregroundColor(.accent)
+          }.padding(.horizontal, 20).foregroundStyle(.tint)
         }
         .frame(maxWidth: .infinity)
       } else {
@@ -190,7 +190,7 @@ struct LibraryView: View {
           HStack {
             Image(systemName: "pin.fill")
               .frame(width: 20, height: 10)
-              .foregroundColor(.accent)
+              .foregroundStyle(.tint)
             Text("Pinned")
               .customFont(.headline)
               .padding(.leading, 8)
@@ -247,7 +247,7 @@ struct LibraryView: View {
             HStack {
               Image(systemName: "music.mic")
                 .frame(width: 20, height: 10)
-                .foregroundColor(.accent)
+                .foregroundStyle(.tint)
               Text("Artists")
                 .customFont(.headline)
                 .padding(.leading, 8)
@@ -268,7 +268,7 @@ struct LibraryView: View {
             HStack {
               Image(systemName: "heart.fill")
                 .frame(width: 20, height: 10)
-                .foregroundColor(.accent)
+                .foregroundStyle(.tint)
               Text("Liked Songs")
                 .customFont(.headline)
                 .padding(.leading, 8)
@@ -293,7 +293,7 @@ struct LibraryView: View {
             HStack {
               Image(systemName: "music.note.list")
                 .frame(width: 20, height: 10)
-                .foregroundColor(.accent)
+                .foregroundStyle(.tint)
               Text("Playlists")
                 .customFont(.headline)
                 .padding(.leading, 8)
@@ -317,7 +317,7 @@ struct LibraryView: View {
             HStack {
               Image(systemName: "music.note")
                 .frame(width: 20, height: 10)
-                .foregroundColor(.accent)
+                .foregroundStyle(.tint)
               Text("Songs")
                 .customFont(.headline)
                 .padding(.leading, 8)
@@ -337,7 +337,7 @@ struct LibraryView: View {
             HStack {
               Image(systemName: "radio")
                 .frame(width: 20, height: 10)
-                .foregroundColor(.accent)
+                .foregroundStyle(.tint)
               Text("Radios")
                 .customFont(.headline)
                 .padding(.leading, 8)
@@ -542,7 +542,7 @@ struct LibraryView: View {
         Text("Bring your music anywhere, even when you're offline. Your downloaded music will be here.")
           .customFont(.subheadline)
           .multilineTextAlignment(.center)
-      }.padding(.horizontal, 20).foregroundColor(.accent)
+      }.padding(.horizontal, 20).foregroundStyle(.tint)
     }.frame(maxWidth: .infinity).padding(.top, 20)
   }
 
@@ -636,7 +636,7 @@ struct LibraryView: View {
             Text("Bring your music anywhere, even when you're offline. Your downloaded music will be here.")
               .customFont(.subheadline)
               .multilineTextAlignment(.center)
-          }.padding(.horizontal, 20).foregroundColor(.accent)
+          }.padding(.horizontal, 20).foregroundStyle(.tint)
         }.frame(maxWidth: .infinity).padding(.top, 20)
       } else {
         VStack(alignment: .leading, spacing: 16) {
@@ -753,7 +753,7 @@ struct LibraryView: View {
               .customFont(.subheadline)
             Image(systemName: "chevron.right")
               .font(.caption2.weight(.semibold))
-              .foregroundColor(.accent)
+              .foregroundStyle(.tint)
           }
         }
         .buttonStyle(.plain)

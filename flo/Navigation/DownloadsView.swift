@@ -76,7 +76,7 @@ struct DownloadsView: View {
               .customFont(.subheadline)
               .multilineTextAlignment(.center)
 
-            }.padding(.horizontal, 20).foregroundColor(.accent)
+            }.padding(.horizontal, 20).foregroundStyle(.tint)
           }
           .frame(maxWidth: .infinity)
         }

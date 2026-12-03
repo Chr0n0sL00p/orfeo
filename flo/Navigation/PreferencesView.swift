@@ -93,6 +93,13 @@ struct PreferencesView: View {
   @State private var playerColor = Color(.player)
   @State private var customFontFamily = "Plus Jakarta Sans"
   @AppStorage(UserDefaultsKeys.uiFontScale) private var uiFontScale: Double = 1.0
+  @AppStorage(UserDefaultsKeys.orfeoAccentPreset) private var orfeoAccentPreset = "gold"
+  @AppStorage(UserDefaultsKeys.orfeoBackgroundStyle) private var orfeoBackgroundStyle = "obsidian"
+  @AppStorage(UserDefaultsKeys.orfeoForceDarkMode) private var orfeoForceDarkMode = true
+  @AppStorage(UserDefaultsKeys.orfeoMiniPlayerNextBtn) private var orfeoMiniPlayerNextBtn = true
+  @AppStorage(UserDefaultsKeys.orfeoMiniPlayerProgress) private var orfeoMiniPlayerProgress = true
+  @AppStorage(UserDefaultsKeys.orfeoShowLaunchSplash) private var orfeoShowLaunchSplash = true
+  @AppStorage(UserDefaultsKeys.orfeoBufferSeconds) private var orfeoBufferSeconds: Double = 15.0
 
   @EnvironmentObject var floooViewModel: FloooViewModel
   @EnvironmentObject var playerViewModel: PlayerViewModel
@@ -268,6 +275,51 @@ struct PreferencesView: View {
                 "For now this action means 'Delete all downloaded albums and songs' including its content. Continue?"
               )
             })
+        }
+
+        Section(header: Text("Apariencia y Personalización · Orfeo")) {
+          Picker(selection: $orfeoAccentPreset) {
+            Text("Oro Renacentista").tag("gold")
+            Text("Marfil Puro").tag("ivory")
+            Text("Carmesí").tag("crimson")
+            Text("Esmeralda").tag("emerald")
+            Text("Zafiro").tag("sapphire")
+          } label: {
+            Label("Color de acento", systemImage: "paintbrush")
+          }
+
+          Picker(selection: $orfeoBackgroundStyle) {
+            Text("Obsidiana OLED").tag("obsidian")
+            Text("Negro Puro").tag("pureBlack")
+            Text("Grafito").tag("graphite")
+          } label: {
+            Label("Fondo de interfaz", systemImage: "circle.lefthalf.filled")
+          }
+
+          Toggle(isOn: $orfeoForceDarkMode) {
+            Label("Forzar modo oscuro", systemImage: "moon.fill")
+          }
+
+          Toggle(isOn: $orfeoMiniPlayerNextBtn) {
+            Label("Botón Siguiente en barra inferior", systemImage: "forward.fill")
+          }
+
+          Toggle(isOn: $orfeoMiniPlayerProgress) {
+            Label("Progreso en barra inferior", systemImage: "chart.bar.xaxis")
+          }
+
+          Toggle(isOn: $orfeoShowLaunchSplash) {
+            Label("Pantalla de carga al abrir", systemImage: "sparkles")
+          }
+
+          Picker(selection: $orfeoBufferSeconds) {
+            Text("10 segundos").tag(10.0)
+            Text("15 segundos").tag(15.0)
+            Text("20 segundos").tag(20.0)
+            Text("30 segundos").tag(30.0)
+          } label: {
+            Label("Precarga siguiente canción", systemImage: "gauge.with.dots.needle.67percent")
+          }
         }
 
         if authViewModel.isLoggedIn {

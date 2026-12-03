@@ -64,7 +64,7 @@ struct LikedSongsView: View {
               Spacer()
             }
             .padding(.horizontal)
-            .background(Color(UIColor.systemBackground))
+            .background(Color.clear)
 
             Divider()
           }

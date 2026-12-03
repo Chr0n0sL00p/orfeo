@@ -59,7 +59,7 @@ struct CachedSongsView: View {
               Text(timeString(for: song.duration)).customFont(.caption1)
             }
             .padding(.horizontal)
-            .background(Color(UIColor.systemBackground))
+            .background(Color.clear)
 
             Divider()
           }

@@ -6,6 +6,10 @@
 //
 
 import Foundation
+import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 extension Notification.Name {
   static let crossfadeSettingDidChange = Notification.Name("flo.crossfadeSettingDidChange")
@@ -241,8 +245,128 @@ class UserDefaultsManager {
     UserDefaults.standard.set(count, forKey: "tipCount.\(productID)")
   }
 
+  static var orfeoBufferSeconds: Double {
+    get {
+      if UserDefaults.standard.object(forKey: UserDefaultsKeys.orfeoBufferSeconds) == nil {
+        return 15.0
+      }
+      let v = UserDefaults.standard.double(forKey: UserDefaultsKeys.orfeoBufferSeconds)
+      return min(max(v, 5.0), 30.0)
+    }
+    set {
+      UserDefaults.standard.set(min(max(newValue, 5.0), 30.0), forKey: UserDefaultsKeys.orfeoBufferSeconds)
+    }
+  }
+
 }
 
 extension UserDefaultsKeys {
   static let libraryV2Segment = "libraryV2Segment"
+  static let orfeoAccentPreset = "orfeoAccentPreset"
+  static let orfeoBackgroundStyle = "orfeoBackgroundStyle"
+  static let orfeoForceDarkMode = "orfeoForceDarkMode"
+  static let orfeoMiniPlayerNextBtn = "orfeoMiniPlayerNextBtn"
+  static let orfeoMiniPlayerProgress = "orfeoMiniPlayerProgress"
+  static let orfeoShowLaunchSplash = "orfeoShowLaunchSplash"
+  static let orfeoBufferSeconds = "orfeoBufferSeconds"
+}
+
+enum OrfeoTheme {
+  static func accentColor(for preset: String) -> Color {
+    switch preset {
+    case "ivory":
+      return Color(red: 0.96, green: 0.94, blue: 0.89)
+    case "crimson":
+      return Color(red: 0.89, green: 0.31, blue: 0.35)
+    case "emerald":
+      return Color(red: 0.25, green: 0.78, blue: 0.56)
+    case "sapphire":
+      return Color(red: 0.36, green: 0.68, blue: 0.97)
+    default:  // "gold" — Oro Renacentista
+      return Color(red: 0.898, green: 0.765, blue: 0.482)
+    }
+  }
+
+  static func backgroundColor(for style: String) -> Color {
+    switch style {
+    case "pureBlack":
+      return Color.black
+    case "graphite":
+      return Color(red: 0.067, green: 0.075, blue: 0.094)
+    default:  // "obsidian"
+      return Color(red: 0.027, green: 0.027, blue: 0.035)
+    }
+  }
+
+  static func surfaceColor(for style: String) -> Color {
+    switch style {
+    case "pureBlack":
+      return Color(red: 0.075, green: 0.075, blue: 0.085)
+    case "graphite":
+      return Color(red: 0.11, green: 0.12, blue: 0.15)
+    default:  // "obsidian"
+      return Color(red: 0.086, green: 0.080, blue: 0.094)
+    }
+  }
+
+  #if canImport(UIKit) && !os(watchOS)
+  static func accentUIColor(for preset: String) -> UIColor {
+    switch preset {
+    case "ivory":
+      return UIColor(red: 0.96, green: 0.94, blue: 0.89, alpha: 1.0)
+    case "crimson":
+      return UIColor(red: 0.89, green: 0.31, blue: 0.35, alpha: 1.0)
+    case "emerald":
+      return UIColor(red: 0.25, green: 0.78, blue: 0.56, alpha: 1.0)
+    case "sapphire":
+      return UIColor(red: 0.36, green: 0.68, blue: 0.97, alpha: 1.0)
+    default:
+      return UIColor(red: 0.898, green: 0.765, blue: 0.482, alpha: 1.0)
+    }
+  }
+
+  static func applyGlobalBarAppearance(accentPreset: String? = nil, backgroundStyle: String? = nil) {
+    let preset = accentPreset ?? UserDefaults.standard.string(forKey: UserDefaultsKeys.orfeoAccentPreset) ?? "gold"
+    let bg = backgroundStyle ?? UserDefaults.standard.string(forKey: UserDefaultsKeys.orfeoBackgroundStyle) ?? "obsidian"
+
+    let accent = accentUIColor(for: preset)
+    let barBg: UIColor = {
+      switch bg {
+      case "pureBlack": return UIColor(red: 0.03, green: 0.03, blue: 0.035, alpha: 0.97)
+      case "graphite": return UIColor(red: 0.08, green: 0.09, blue: 0.115, alpha: 0.97)
+      default: return UIColor(red: 0.055, green: 0.051, blue: 0.062, alpha: 0.97)
+      }
+    }()
+
+    let tabAppearance = UITabBarAppearance()
+    tabAppearance.configureWithOpaqueBackground()
+    tabAppearance.backgroundColor = barBg
+    tabAppearance.shadowColor = accent.withAlphaComponent(0.18)
+
+    let inactive = UIColor(red: 0.52, green: 0.50, blue: 0.47, alpha: 1.0)
+    for itemAppearance in [
+      tabAppearance.stackedLayoutAppearance,
+      tabAppearance.inlineLayoutAppearance,
+      tabAppearance.compactInlineLayoutAppearance,
+    ] {
+      itemAppearance.normal.iconColor = inactive
+      itemAppearance.normal.titleTextAttributes = [.foregroundColor: inactive]
+      itemAppearance.selected.iconColor = accent
+      itemAppearance.selected.titleTextAttributes = [.foregroundColor: accent]
+    }
+
+    UITabBar.appearance().standardAppearance = tabAppearance
+    UITabBar.appearance().scrollEdgeAppearance = tabAppearance
+    UITabBar.appearance().tintColor = accent
+
+    let navAppearance = UINavigationBarAppearance()
+    navAppearance.configureWithDefaultBackground()
+    navAppearance.backgroundColor = barBg.withAlphaComponent(0.92)
+    navAppearance.titleTextAttributes = [.foregroundColor: UIColor(red: 0.96, green: 0.94, blue: 0.89, alpha: 1.0)]
+    navAppearance.largeTitleTextAttributes = [.foregroundColor: UIColor(red: 0.96, green: 0.94, blue: 0.89, alpha: 1.0)]
+    UINavigationBar.appearance().standardAppearance = navAppearance
+    UINavigationBar.appearance().scrollEdgeAppearance = navAppearance
+    UINavigationBar.appearance().tintColor = accent
+  }
+  #endif
 }

@@ -708,8 +708,8 @@ class PlayerViewModel: ObservableObject {
 
     // EQ: per-item tap (nil when Off/Flat = bit-perfect bypass).
     item.audioMix = EqualizerManager.shared.makeAudioMix()
-    // Orfeo: precarga de 15 segundos para que la siguiente canción inicie al instante.
-    item.preferredForwardBufferDuration = 15.0
+    // Orfeo: precarga configurable (15s por defecto) para que la siguiente canción inicie al instante.
+    item.preferredForwardBufferDuration = UserDefaultsManager.orfeoBufferSeconds
     itemIndexByIdentity[ObjectIdentifier(item)] = idx
 
     return item
@@ -722,8 +722,8 @@ class PlayerViewModel: ObservableObject {
 
     playerItem = item
     refreshEqualizerMixIfNeeded(for: item)
-    // Orfeo: mantener 15 segundos de colchón en buffer para evitar microcortes en datos móviles/Tailscale.
-    item.preferredForwardBufferDuration = 15.0
+    // Orfeo: mantener buffer configurable (15s por defecto) para evitar microcortes en datos móviles/Tailscale.
+    item.preferredForwardBufferDuration = UserDefaultsManager.orfeoBufferSeconds
     observeCurrentItemStatus(item)
     setupPlayerItemObservers(for: item)
   }

@@ -52,42 +52,61 @@ extension Shape {
 
 struct FloatingPlayerView: View {
   @ObservedObject var viewModel: PlayerViewModel
+  @AppStorage(UserDefaultsKeys.orfeoAccentPreset) private var accentPreset = "gold"
+  @AppStorage(UserDefaultsKeys.orfeoBackgroundStyle) private var backgroundStyle = "obsidian"
+  @AppStorage(UserDefaultsKeys.orfeoMiniPlayerNextBtn) private var showNextButton = true
+  @AppStorage(UserDefaultsKeys.orfeoMiniPlayerProgress) private var showProgressBar = true
 
   var body: some View {
-    ZStack {
-      HStack(spacing: 10) {
+    let accent = OrfeoTheme.accentColor(for: accentPreset)
+    let surface = OrfeoTheme.surfaceColor(for: backgroundStyle)
+
+    VStack(spacing: 0) {
+      if showProgressBar {
+        GeometryReader { geo in
+          ZStack(alignment: .leading) {
+            Rectangle()
+              .fill(Color.white.opacity(0.08))
+            Rectangle()
+              .fill(accent)
+              .frame(width: max(0, min(geo.size.width, geo.size.width * CGFloat(viewModel.progress))))
+          }
+        }
+        .frame(height: 2.5)
+      }
+
+      HStack(spacing: 11) {
         Group {
           if let image = UIImage(contentsOfFile: viewModel.getAlbumCoverArt()) {
             Image(uiImage: image)
               .resizable()
-              .aspectRatio(contentMode: .fit)
+              .aspectRatio(contentMode: .fill)
           } else {
             LazyImage(url: URL(string: viewModel.getAlbumCoverArt())) { state in
               if state.isLoading {
-                Color.gray.opacity(0.3)
+                Color.white.opacity(0.08)
+              } else if let image = state.image {
+                image.resizable().aspectRatio(contentMode: .fill)
               } else {
-                if let image = state.image {
-                  image.resizable().aspectRatio(contentMode: .fit)
-                } else {
-                  Image("placeholder")
-                    .resizable()
-                    .scaledToFit()
-                    .padding(8)
-                }
+                Image(systemName: "music.note")
+                  .font(.system(size: 16, weight: .medium))
+                  .foregroundColor(accent.opacity(0.75))
+                  .frame(maxWidth: .infinity, maxHeight: .infinity)
+                  .background(Color.white.opacity(0.06))
               }
             }
           }
         }
-        .frame(width: 40, height: 40)
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .shadow(radius: 2)
+        .frame(width: 42, height: 42)
+        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .shadow(color: .black.opacity(0.45), radius: 4, x: 0, y: 2)
 
-        VStack(alignment: .leading, spacing: 1) {
+        VStack(alignment: .leading, spacing: 2) {
           HStack(alignment: .center, spacing: 6) {
             Text(viewModel.nowPlaying.songName ?? "")
-              .foregroundColor(.accent)
+              .foregroundColor(Color(red: 0.96, green: 0.94, blue: 0.89))
               .customFont(.callout)
-              .fontWeight(.bold)
+              .fontWeight(.semibold)
               .lineLimit(1)
 
             if ExplicitStatus(from: viewModel.nowPlaying.explicitStatus).isExplicit {
@@ -96,40 +115,55 @@ struct FloatingPlayerView: View {
           }
 
           Text(viewModel.nowPlaying.artistName ?? "")
+            .foregroundColor(Color(red: 0.58, green: 0.55, blue: 0.50))
             .customFont(.caption1)
             .lineLimit(1)
         }
 
-        Spacer()
+        Spacer(minLength: 6)
 
         HStack(spacing: 16) {
           if viewModel.isMediaLoading {
             ProgressView()
-              .progressViewStyle(CircularProgressViewStyle())
-              .scaleEffect(0.7)
+              .progressViewStyle(CircularProgressViewStyle(tint: accent))
+              .scaleEffect(0.75)
           } else {
             Button {
               viewModel.isPlaying ? viewModel.pause() : viewModel.play()
             } label: {
               Image(systemName: viewModel.isPlaying ? "pause.fill" : "play.fill")
-                .font(.system(size: 20, weight: .semibold))
-                .symbolRenderingMode(.hierarchical)
+                .font(.system(size: 19, weight: .semibold))
+                .foregroundColor(Color(red: 0.96, green: 0.94, blue: 0.89))
             }
             .buttonStyle(.plain)
             .opacity(viewModel.isMediaFailed ? 0.3 : 1)
           }
+
+          if showNextButton {
+            Button {
+              viewModel.nextSong()
+            } label: {
+              Image(systemName: "forward.fill")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundColor(accent)
+            }
+            .buttonStyle(.plain)
+          }
         }
-        .padding(.trailing, 8)
+        .padding(.trailing, 4)
       }
       .padding(.horizontal, 12)
-      .padding(.vertical, 8)
+      .padding(.vertical, 9)
     }
-    .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-    .glassedEffect(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-    .shadow(color: .black.opacity(0.15), radius: 16, x: 0, y: 6)
-    .shadow(color: .black.opacity(0.05), radius: 4, x: 0, y: 2)
-    .padding(.horizontal, 16)
+    .background(surface.opacity(0.97))
+    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    .overlay(
+      RoundedRectangle(cornerRadius: 18, style: .continuous)
+        .stroke(accent.opacity(0.28), lineWidth: 0.9)
+    )
+    .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    .shadow(color: .black.opacity(0.55), radius: 16, x: 0, y: 8)
+    .padding(.horizontal, 12)
   }
 }
 

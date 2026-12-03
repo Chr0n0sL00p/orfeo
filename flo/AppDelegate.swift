@@ -34,6 +34,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         #endif
 
         #if os(iOS)
+        OrfeoTheme.applyGlobalBarAppearance()
         WatchConnectivityManager.shared.start()
         #endif
 

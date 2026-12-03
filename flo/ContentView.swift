@@ -90,6 +90,10 @@ private struct SwipeToCloseModifier: ViewModifier {
 struct ContentView: View {
   @AppStorage(UserDefaultsKeys.enableDebug) private var enableDebug = false
   @AppStorage(UserDefaultsKeys.libraryViewV2) private var libraryViewV2Enabled = false
+  @AppStorage(UserDefaultsKeys.orfeoAccentPreset) private var orfeoAccentPreset = "gold"
+  @AppStorage(UserDefaultsKeys.orfeoBackgroundStyle) private var orfeoBackgroundStyle = "obsidian"
+  @AppStorage(UserDefaultsKeys.orfeoForceDarkMode) private var orfeoForceDarkMode = true
+  @AppStorage(UserDefaultsKeys.orfeoShowLaunchSplash) private var orfeoShowLaunchSplash = true
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
   @State private var isPlayerExpanded: Bool = false
@@ -325,12 +329,8 @@ struct ContentView: View {
 
   @ViewBuilder
   var baseBackgroundView: some View {
-    #if targetEnvironment(macCatalyst)
-      Color(.systemBackground)
-        .ignoresSafeArea()
-    #else
-      EmptyView()
-    #endif
+    OrfeoTheme.backgroundColor(for: orfeoBackgroundStyle)
+      .ignoresSafeArea()
   }
 
   @ViewBuilder
@@ -1003,29 +1003,46 @@ struct ContentView: View {
                 #endif
               }()
 
-              FloatingPlayerView(viewModel: playerViewModel)
-                .frame(maxWidth: playerWidth ?? .infinity)
-                .padding(.bottom, playerBottomPadding)
-                .opacity(playerPresence.hasNowPlaying ? 1 : 0)
-                .offset(
-                  x: {
-                    let x = playerCenterOffsetX + self.floatingPlayerOffsetX
-                    return x.isFinite ? x : 0
-                  }(),
-                  y: isPlayerExpanded ? offScreenY : 0
-                )
-                .animation(.spring(duration: 0.2), value: isPlayerExpanded)
-                .onTapGesture {
-                  self.isPlayerExpanded = true
+              ZStack(alignment: .bottom) {
+                if !isPad && playerPresence.hasNowPlaying && !isPlayerExpanded {
+                  LinearGradient(
+                    colors: [
+                      OrfeoTheme.backgroundColor(for: orfeoBackgroundStyle).opacity(0),
+                      OrfeoTheme.backgroundColor(for: orfeoBackgroundStyle).opacity(0.92),
+                      OrfeoTheme.backgroundColor(for: orfeoBackgroundStyle),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                  )
+                  .frame(height: 150)
+                  .allowsHitTesting(false)
+                  .ignoresSafeArea(edges: .bottom)
                 }
-                .modifier(
-                  SwipeToCloseModifier(
-                    enabled: allowSwipeToClose, offsetX: $floatingPlayerOffsetX,
-                    isSwipping: $isSwipping, threshold: swipeThreshold
-                  ) {
-                    playerViewModel.destroyPlayerAndQueue()
+
+                FloatingPlayerView(viewModel: playerViewModel)
+                  .frame(maxWidth: playerWidth ?? .infinity)
+                  .padding(.bottom, playerBottomPadding)
+                  .opacity(playerPresence.hasNowPlaying ? 1 : 0)
+                  .offset(
+                    x: {
+                      let x = playerCenterOffsetX + self.floatingPlayerOffsetX
+                      return x.isFinite ? x : 0
+                    }(),
+                    y: isPlayerExpanded ? offScreenY : 0
+                  )
+                  .animation(.spring(duration: 0.2), value: isPlayerExpanded)
+                  .onTapGesture {
+                    self.isPlayerExpanded = true
                   }
-                )
+                  .modifier(
+                    SwipeToCloseModifier(
+                      enabled: allowSwipeToClose, offsetX: $floatingPlayerOffsetX,
+                      isSwipping: $isSwipping, threshold: swipeThreshold
+                    ) {
+                      playerViewModel.destroyPlayerAndQueue()
+                    }
+                  )
+              }
             }
           }
         }
@@ -1044,8 +1061,20 @@ struct ContentView: View {
     .frame(minWidth: 900)
 #endif
     .dynamicTypeSize(forcedDynamicTypeSize ?? systemDynamicTypeSize)
+    .tint(OrfeoTheme.accentColor(for: orfeoAccentPreset))
+    .preferredColorScheme(orfeoForceDarkMode ? .dark : nil)
+    .onChange(of: orfeoAccentPreset) { newPreset in
+      #if os(iOS)
+        OrfeoTheme.applyGlobalBarAppearance(accentPreset: newPreset, backgroundStyle: orfeoBackgroundStyle)
+      #endif
+    }
+    .onChange(of: orfeoBackgroundStyle) { newBg in
+      #if os(iOS)
+        OrfeoTheme.applyGlobalBarAppearance(accentPreset: orfeoAccentPreset, backgroundStyle: newBg)
+      #endif
+    }
     .overlay {
-      if showOrfeoSplash {
+      if showOrfeoSplash && orfeoShowLaunchSplash {
         OrfeoLaunchView(statusText: orfeoSplashStatus)
           .transition(.opacity)
           .zIndex(999)
