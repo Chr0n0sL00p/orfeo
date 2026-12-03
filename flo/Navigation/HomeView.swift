@@ -294,7 +294,7 @@ struct HomeView: View {
           .disabled(albumViewModel.songs.isEmpty)
 
           NavigationLink {
-            PlaylistsView()
+            PlaylistView()
               .environmentObject(albumViewModel)
               .environmentObject(playerViewModel)
               .environmentObject(downloadViewModel)
@@ -355,10 +355,11 @@ struct HomeView: View {
             LazyVStack(spacing: 8) {
               ForEach(albumViewModel.playlists.prefix(6), id: \.id) { playlist in
                 NavigationLink {
-                  PlaylistDetailView(playlist: playlist)
+                  PlaylistDetailView()
                     .environmentObject(albumViewModel)
                     .environmentObject(playerViewModel)
                     .environmentObject(downloadViewModel)
+                    .onAppear { albumViewModel.setActivePlaylist(playlist: playlist) }
                 } label: {
                   HStack(spacing: 12) {
                     Image(systemName: "music.note.list")
@@ -404,7 +405,7 @@ struct HomeView: View {
         albumViewModel.fetchRecentlyPlayedAlbums()
         albumViewModel.fetchRecentlyAddedAlbums()
         if albumViewModel.playlists.isEmpty {
-          albumViewModel.fetchPlaylists()
+          albumViewModel.getPlaylists()
         }
         if albumViewModel.songs.isEmpty {
           albumViewModel.fetchAllSongs()
@@ -415,7 +416,7 @@ struct HomeView: View {
       if viewModel.isLoggedIn {
         albumViewModel.fetchRecentlyPlayedAlbums()
         albumViewModel.fetchRecentlyAddedAlbums()
-        albumViewModel.fetchPlaylists()
+        albumViewModel.getPlaylists()
         await albumViewModel.refreshAllSongs()
       }
     }
