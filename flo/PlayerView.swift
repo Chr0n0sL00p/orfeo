@@ -22,6 +22,10 @@ struct PlayerView: View {
   @State private var isDragging = false
 
   @State private var showQueue = false
+  @State private var showOptionsSheet = false
+  @State private var showNewPlaylistAlert = false
+  @State private var newPlaylistName = ""
+  @State private var showDeleteAlert = false
   @StateObject private var airPlayPickerRef = AirPlayPickerRef()
 
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -37,7 +41,7 @@ struct PlayerView: View {
           return min(400, size.width * 0.4)
         } else {
           // Compact / narrow window (iPad vertical / Slide Over): clamp to available width
-          return max(0, min(330, size.width - 40))
+          return max(0, min(340, size.width - 40))
         }
       }()
       ZStack {
@@ -150,6 +154,27 @@ struct PlayerView: View {
       .safeAreaInsets.top ?? 0
   }
 
+  private var currentNowPlayingSong: Song? {
+    guard let id = viewModel.nowPlaying.id, !id.isEmpty else { return nil }
+    if let match = albumViewModel.songs.first(where: { $0.id == id }) {
+      return match
+    }
+    return Song(
+      id: id,
+      title: viewModel.nowPlaying.songName ?? "",
+      albumId: viewModel.nowPlaying.albumId ?? "",
+      albumName: viewModel.nowPlaying.albumName ?? "",
+      artist: viewModel.nowPlaying.artistName ?? "",
+      trackNumber: 0,
+      discNumber: 0,
+      bitRate: viewModel.nowPlaying.bitRate,
+      sampleRate: viewModel.nowPlaying.sampleRate,
+      suffix: viewModel.nowPlaying.suffix ?? "",
+      duration: viewModel.nowPlaying.duration,
+      mediaFileId: id
+    )
+  }
+
   @ViewBuilder
   private func mainPlayerView(
     size: CGSize,
@@ -157,89 +182,76 @@ struct PlayerView: View {
     topSafeInset: CGFloat,
     bottomSafeInset: CGFloat
   ) -> some View {
-    VStack {
-      Rectangle()
-        .foregroundColor(Color.gray.opacity(0.8))
-        .frame(width: 50, height: 5)
-        .cornerRadius(30)
-        .padding(.top, topSafeInset + 8)
+    VStack(spacing: 0) {
+      // Top bar: chevron.down | context/album title | ...
+      HStack {
+        Button {
+          isExpanded = false
+        } label: {
+          Image(systemName: "chevron.down")
+            .font(.title3.weight(.semibold))
+            .foregroundColor(.white)
+            .frame(width: 40, height: 40)
+            .contentShape(Rectangle())
+        }
 
-      Spacer(minLength: 10).frame(maxHeight: 24)
+        Spacer()
+
+        Text(
+          (viewModel.nowPlaying.contextName?.isEmpty == false
+            ? viewModel.nowPlaying.contextName
+            : viewModel.nowPlaying.albumName) ?? "Reproduciendo"
+        )
+        .font(.caption.weight(.semibold))
+        .foregroundColor(.white.opacity(0.9))
+        .lineLimit(1)
+
+        Spacer()
+
+        Button {
+          showOptionsSheet = true
+        } label: {
+          Image(systemName: "ellipsis")
+            .font(.title3.weight(.semibold))
+            .foregroundColor(.white)
+            .frame(width: 40, height: 40)
+            .contentShape(Rectangle())
+        }
+        .disabled(viewModel.isLiveRadio)
+        .opacity(viewModel.isLiveRadio ? 0.35 : 1)
+      }
+      .padding(.horizontal, 18)
+      .padding(.top, topSafeInset + 4)
+
+      Spacer(minLength: 8)
+
       albumCoverArt(imageSize: imageSize)
 
-      Spacer().frame(height: horizontalSizeClass == .regular ? 28 : 20)
+      Spacer(minLength: 12)
 
-      VStack(alignment: .center, spacing: 6) {
-        nowPlayingTrackLabel
+      // Track Info Row: Left-aligned Title & Artist + Trailing +/Like button
+      HStack(alignment: .center, spacing: 12) {
+        VStack(alignment: .leading, spacing: 4) {
+          nowPlayingTrackLabel
+          nowPlayingArtistLabel
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
 
-        nowPlayingArtistLabel
+        Button {
+          viewModel.toggleStar()
+        } label: {
+          Image(systemName: viewModel.isStarred ? "checkmark.circle.fill" : "plus.circle")
+            .font(.system(size: 26))
+            .foregroundColor(.white)
+        }
+        .disabled(viewModel.isLiveRadio)
+        .opacity(viewModel.isLiveRadio ? 0.4 : 1)
       }
       .padding(.horizontal, 24)
+      .padding(.bottom, 14)
 
-      Spacer(minLength: 10).frame(maxHeight: 24)
-
-      if viewModel.isLiveRadio {
-        HStack {
-          Spacer()
-
-          Button {
-            viewModel.isPlaying ? viewModel.pause() : viewModel.play()
-          } label: {
-            Image(systemName: viewModel.isPlaying ? "pause.fill" : "play.fill")
-              .font(.system(size: 50))
-          }
-          .foregroundColor(viewModel.isMediaLoading ? .gray : .white)
-          .disabled(viewModel.isMediaLoading)
-
-          Spacer()
-        }
-      } else {
-        HStack(spacing: {
-          guard size.width.isFinite, size.width > 0 else { return 16 }
-          return max(12, min(32, size.width * 0.12))
-        }()) {
-          Button {
-            viewModel.prevSong()
-          } label: {
-            Image(systemName: "backward.fill").font(.title)
-          }
-
-          Button {
-            viewModel.isPlaying ? viewModel.pause() : viewModel.play()
-          } label: {
-            Image(systemName: viewModel.isPlaying ? "pause.fill" : "play.fill")
-              .font(.system(size: 50))
-          }
-          .foregroundColor(viewModel.isMediaLoading ? .gray : .white)
-          .disabled(viewModel.isMediaLoading)
-
-          Button {
-            viewModel.nextSong()
-          } label: {
-            Image(systemName: "forward.fill").font(.title)
-          }
-        }
-      }
-
-      Spacer()
-
-      VStack {
-        if let outputName = viewModel.externalOutputName {
-          Button {
-            airPlayPickerRef.presentPicker()
-          } label: {
-            Text(outputName)
-              .foregroundColor(.white.opacity(0.9))
-              .customFont(.caption2)
-              .fontWeight(.bold)
-              .multilineTextAlignment(.center)
-              .lineLimit(1)
-              .frame(maxWidth: .infinity, alignment: .center)
-          }
-          .buttonStyle(.plain)
-          .padding(.bottom, 2)
-        }
-
+      // Progress Slider + Time & Format
+      VStack(spacing: 4) {
         if viewModel.isLiveRadio {
           liveProgressBar()
         } else {
@@ -253,7 +265,7 @@ struct PlayerView: View {
 
         HStack {
           Text(viewModel.isLiveRadio ? "" : viewModel.currentTimeString)
-            .foregroundColor(.white)
+            .foregroundColor(.white.opacity(0.85))
             .customFont(.caption2)
             .frame(width: 60, alignment: .leading)
 
@@ -266,7 +278,7 @@ struct PlayerView: View {
                 ? "\(viewModel.nowPlaying.suffix ?? "")   \(viewModel.nowPlaying.bitRate.description)"
                 : "\(TranscodingSettings.targetFormat)   \(UserDefaultsManager.maxBitRate)")
           )
-          .foregroundColor(.white)
+          .foregroundColor(.white.opacity(0.85))
           .customFont(.caption2)
           .fontWeight(.bold)
           .textCase(.uppercase)
@@ -275,71 +287,269 @@ struct PlayerView: View {
           Spacer()
 
           Text(viewModel.isLiveRadio ? "" : viewModel.totalTimeString)
-            .foregroundColor(.white)
+            .foregroundColor(.white.opacity(0.85))
             .customFont(.caption2)
             .frame(width: 60, alignment: .trailing)
         }
       }
-      .padding(.horizontal, 30)
+      .padding(.horizontal, 24)
+      .padding(.bottom, 14)
 
+      // 5-button Playback Controls Row: Shuffle | Prev | Play Circle | Next | Repeat
+      if viewModel.isLiveRadio {
+        HStack {
+          Spacer()
+          Button {
+            viewModel.isPlaying ? viewModel.pause() : viewModel.play()
+          } label: {
+            Image(systemName: viewModel.isPlaying ? "pause.fill" : "play.fill")
+              .font(.system(size: 28, weight: .bold))
+              .foregroundColor(.black)
+              .frame(width: 64, height: 64)
+              .background(.white)
+              .clipShape(Circle())
+          }
+          .disabled(viewModel.isMediaLoading)
+          Spacer()
+        }
+        .padding(.bottom, 16)
+      } else {
+        HStack {
+          Button {
+            viewModel.shuffleCurrentQueue()
+          } label: {
+            Image(systemName: "shuffle")
+              .font(.title3)
+              .foregroundColor(viewModel.isShuffling ? .white : .white.opacity(0.55))
+          }
+          .frame(width: 44, height: 44)
+
+          Spacer()
+
+          Button {
+            viewModel.prevSong()
+          } label: {
+            Image(systemName: "backward.fill")
+              .font(.title)
+              .foregroundColor(.white)
+          }
+
+          Spacer()
+
+          Button {
+            viewModel.isPlaying ? viewModel.pause() : viewModel.play()
+          } label: {
+            Image(systemName: viewModel.isPlaying ? "pause.fill" : "play.fill")
+              .font(.system(size: 28, weight: .bold))
+              .foregroundColor(.black)
+              .frame(width: 64, height: 64)
+              .background(viewModel.isMediaLoading ? Color.white.opacity(0.6) : .white)
+              .clipShape(Circle())
+          }
+          .disabled(viewModel.isMediaLoading)
+
+          Spacer()
+
+          Button {
+            viewModel.nextSong()
+          } label: {
+            Image(systemName: "forward.fill")
+              .font(.title)
+              .foregroundColor(.white)
+          }
+
+          Spacer()
+
+          Button {
+            viewModel.setPlaybackMode()
+          } label: {
+            Image(systemName: viewModel.playbackMode == PlaybackMode.repeatOnce ? "repeat.1" : "repeat")
+              .font(.title3)
+              .foregroundColor(
+                viewModel.playbackMode == PlaybackMode.defaultPlayback ? .white.opacity(0.55) : .white
+              )
+          }
+          .frame(width: 44, height: 44)
+        }
+        .padding(.horizontal, 24)
+        .padding(.bottom, 16)
+      }
+
+      // Bottom Utility Bar: AirPlay (left) | Lyrics + Queue (right)
       bottomControlBar(showQueue: $showQueue)
-        .padding(.top, 16)
-        .padding(.horizontal, 18)
-        .padding(.bottom, max(bottomSafeInset, 12))
+        .padding(.horizontal, 20)
+        .padding(.bottom, max(bottomSafeInset, 14))
     }
     .frame(maxWidth: horizontalSizeClass == .regular ? 500 : .infinity)
     .frame(maxWidth: .infinity, alignment: .center)
-    // Clamp content so compact narrow windows never propose non-finite frames
     .frame(minWidth: 0)
+    .sheet(isPresented: $showOptionsSheet) {
+      optionsSheetView
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+    .alert("Nueva Playlist", isPresented: $showNewPlaylistAlert) {
+      TextField("Nombre de la playlist", text: $newPlaylistName)
+      Button("Crear") {
+        if let song = currentNowPlayingSong {
+          albumViewModel.createPlaylist(name: newPlaylistName, initialSong: song)
+        }
+      }
+      Button("Cancelar", role: .cancel) {}
+    } message: {
+      if let song = currentNowPlayingSong {
+        Text("Se creará con \"\(song.title)\"")
+      }
+    }
+    .alert("Eliminar del servidor", isPresented: $showDeleteAlert) {
+      Button("Eliminar", role: .destructive) {
+        if let song = currentNowPlayingSong {
+          albumViewModel.deleteSongFromServer(song)
+        }
+      }
+      Button("Cancelar", role: .cancel) {}
+    } message: {
+      if let song = currentNowPlayingSong {
+        Text("¿Eliminar \"\(song.title)\" permanentemente del servidor?")
+      }
+    }
+  }
+
+  @ViewBuilder
+  private var optionsSheetView: some View {
+    NavigationStack {
+      List {
+        Section {
+          HStack(spacing: 12) {
+            albumCoverArt(imageSize: 48)
+            VStack(alignment: .leading, spacing: 2) {
+              Text(viewModel.nowPlaying.songName ?? "")
+                .font(.headline)
+                .lineLimit(1)
+              Text("\(viewModel.nowPlaying.artistName ?? "") · \(viewModel.nowPlaying.albumName ?? "")")
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .lineLimit(1)
+            }
+          }
+          .listRowBackground(Color.clear)
+        }
+
+        Section {
+          Button {
+            showOptionsSheet = false
+            viewModel.toggleLyricsMode()
+          } label: {
+            Label("Letras", systemImage: "quote.bubble")
+          }
+          .disabled(viewModel.isLiveRadio || (viewModel.lyrics.isEmpty && viewModel.lyricsError != nil))
+
+          Button {
+            viewModel.toggleStar()
+            showOptionsSheet = false
+          } label: {
+            Label(
+              viewModel.isStarred ? "Quitar de Tus me gusta" : "Agregar a Tus me gusta",
+              systemImage: viewModel.isStarred ? "heart.fill" : "heart"
+            )
+          }
+
+          if let song = currentNowPlayingSong {
+            Button {
+              showOptionsSheet = false
+              albumViewModel.startMix(from: song, playerViewModel: viewModel)
+            } label: {
+              Label("Hacer un Mix", systemImage: "sparkles")
+            }
+
+            Button {
+              showOptionsSheet = false
+              newPlaylistName = ""
+              showNewPlaylistAlert = true
+            } label: {
+              Label("Crear playlist...", systemImage: "text.badge.plus")
+            }
+
+            if !albumViewModel.playlists.isEmpty {
+              Menu {
+                ForEach(albumViewModel.playlists, id: \.id) { pl in
+                  Button(pl.name) {
+                    albumViewModel.addSongToPlaylist(playlist: pl, song: song)
+                    showOptionsSheet = false
+                  }
+                }
+              } label: {
+                Label("Agregar a playlist", systemImage: "plus.circle")
+              }
+            }
+          }
+
+          Button {
+            showOptionsSheet = false
+            showQueue = true
+          } label: {
+            Label("Ir a la cola", systemImage: "list.bullet")
+          }
+
+          if currentNowPlayingSong != nil {
+            Button(role: .destructive) {
+              showOptionsSheet = false
+              showDeleteAlert = true
+            } label: {
+              Label("Eliminar del servidor", systemImage: "trash")
+            }
+          }
+        }
+      }
+      .navigationBarTitleDisplayMode(.inline)
+    }
   }
 
   @ViewBuilder
   private func bottomControlBar(showQueue: Binding<Bool>) -> some View {
     let isLyricsDisabled =
       viewModel.isLiveRadio || (viewModel.lyrics.isEmpty && (viewModel.lyricsError != nil))
-
     let isQueueDisabled = viewModel.isLiveRadio
 
-    HStack(spacing: 0) {
+    HStack(spacing: 18) {
+      HStack(spacing: 6) {
+        AirPlayRoutePicker(
+          tintColor: UIColor.white,
+          activeTintColor: UIColor.white,
+          pickerRef: airPlayPickerRef
+        )
+        .frame(width: 32, height: 32)
+        .background {
+          if viewModel.externalOutputName != nil {
+            AirPlayActiveCircle()
+          }
+        }
+
+        if let outputName = viewModel.externalOutputName {
+          Button {
+            airPlayPickerRef.presentPicker()
+          } label: {
+            Text(outputName)
+              .foregroundColor(.white.opacity(0.9))
+              .customFont(.caption2)
+              .fontWeight(.semibold)
+              .lineLimit(1)
+          }
+          .buttonStyle(.plain)
+        }
+      }
+
+      Spacer()
+
       Button {
         viewModel.toggleLyricsMode()
       } label: {
         Image(systemName: "quote.bubble")
-          .font(.title2)
-          .foregroundColor(isLyricsDisabled ? .white.opacity(0.4) : .white)
+          .font(.title3)
+          .foregroundColor(isLyricsDisabled ? .white.opacity(0.38) : .white)
       }
       .disabled(isLyricsDisabled)
-      .frame(width: 44, height: 44)
-
-      Spacer(minLength: 0)
-
-      Button {
-        viewModel.toggleStar()
-      } label: {
-        Image(systemName: viewModel.isStarred ? "heart.fill" : "heart")
-          .font(.title2)
-          .foregroundColor(.white)
-      }
-      .disabled(viewModel.isLiveRadio)
-      .opacity(viewModel.isLiveRadio ? 0.4 : 1)
-      .frame(width: 44, height: 44)
-
-      Spacer(minLength: 0)
-
-      AirPlayRoutePicker(
-        tintColor: UIColor.white,
-        activeTintColor: UIColor.white,
-        pickerRef: airPlayPickerRef
-      )
-      .frame(width: 36, height: 36)
-      .frame(width: 44, height: 44)
-      .background {
-        if viewModel.externalOutputName != nil {
-          AirPlayActiveCircle()
-        }
-      }
-
-      Spacer(minLength: 0)
+      .frame(width: 40, height: 40)
 
       Button {
         if !isQueueDisabled {
@@ -347,39 +557,14 @@ struct PlayerView: View {
         }
       } label: {
         Image(systemName: "list.bullet")
-          .font(.title2)
-          .overlay(
-            Group {
-              Image(systemName: "repeat")
-                .font(.caption)
-                .overlay(
-                  Group {
-                    Text("1")
-                      .font(.system(size: 8))
-                  }
-                  .offset(x: 7, y: -4)
-                  .opacity(viewModel.playbackMode == PlaybackMode.repeatOnce ? 1 : 0)
-                )
-                .opacity(viewModel.playbackMode == PlaybackMode.defaultPlayback ? 0 : 1)
-            }
-            .padding(5)
-            .background(
-              .black.opacity(viewModel.playbackMode == PlaybackMode.defaultPlayback ? 0 : 0.2)
-            )
-            .clipShape(Circle())
-            .offset(x: 10, y: -10)
-          )
+          .font(.title3)
+          .foregroundColor(.white)
       }
       .disabled(isQueueDisabled)
-      .opacity(isQueueDisabled ? 0.4 : 1)
-      .background {
-        if showQueue.wrappedValue {
-          AirPlayActiveCircle()
-        }
-      }
-      .frame(width: 44, height: 44)
+      .opacity(isQueueDisabled ? 0.38 : 1)
+      .frame(width: 40, height: 40)
     }
-    .frame(height: 44)
+    .frame(height: 40)
   }
 
   @ViewBuilder
@@ -427,10 +612,10 @@ struct PlayerView: View {
     let titleLabel = HStack(alignment: .center, spacing: 8) {
       Text(songName)
         .foregroundColor(.white)
-        .customFont(.title2)
+        .customFont(.title3)
         .fontWeight(.bold)
-        .multilineTextAlignment(.center)
-        .lineLimit(3)
+        .multilineTextAlignment(.leading)
+        .lineLimit(1)
 
       if ExplicitStatus(from: viewModel.nowPlaying.explicitStatus).isExplicit {
         ExplicitBadge(tint: .white.opacity(0.85))
@@ -462,17 +647,17 @@ struct PlayerView: View {
       } label: {
         Text(artistName)
           .foregroundColor(.white.opacity(0.8))
-          .customFont(.title3)
-          .multilineTextAlignment(.center)
-          .lineLimit(2)
+          .customFont(.body)
+          .multilineTextAlignment(.leading)
+          .lineLimit(1)
       }
       .buttonStyle(.plain)
     } else {
       Text(artistName)
         .foregroundColor(.white.opacity(0.8))
-        .customFont(.title3)
-        .multilineTextAlignment(.center)
-        .lineLimit(2)
+        .customFont(.body)
+        .multilineTextAlignment(.leading)
+        .lineLimit(1)
     }
   }
 
