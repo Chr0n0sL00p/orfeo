@@ -5,6 +5,7 @@
 //  Created by rizaldy on 08/06/24.
 //
 
+import NukeUI
 import SwiftUI
 
 struct HomeView: View {
@@ -18,6 +19,9 @@ struct HomeView: View {
   @EnvironmentObject var downloadViewModel: DownloadViewModel
   @EnvironmentObject var libraryRouter: LibraryRouter
 
+  @AppStorage(UserDefaultsKeys.orfeoAccentPreset) private var accentPreset = "gold"
+  @AppStorage(UserDefaultsKeys.orfeoBackgroundStyle) private var backgroundStyle = "obsidian"
+
   private enum ConnectionState {
     case online
     case offline
@@ -27,8 +31,6 @@ struct HomeView: View {
 
   private var connectionState: ConnectionState {
     if viewModel.isLoggedIn {
-      // Green only when the server is actually reachable; the dot must not
-      // claim online while every request is failing.
       return networkMonitor.isServerReachable ? .online : .offline
     } else if hasConfiguredServer() {
       return .expired
@@ -48,6 +50,19 @@ struct HomeView: View {
     }
   }
 
+  private var statusLabel: String {
+    switch connectionState {
+    case .online:
+      return "Conectado"
+    case .offline:
+      return "Sin conexión"
+    case .expired:
+      return "Sesión expirada"
+    case .freshInstall:
+      return "Sin servidor"
+    }
+  }
+
   private func hasConfiguredServer() -> Bool {
     UserDefaults.standard.string(forKey: "serverURL") != nil
   }
@@ -63,233 +78,346 @@ struct HomeView: View {
     )
   }
 
-  private func homeContentWidth(for availableWidth: CGFloat) -> CGFloat {
-    let horizontalPadding: CGFloat = 32
-    let baseWidth = max(availableWidth - horizontalPadding, 0)
+  private func playShuffleAll() {
+    guard !albumViewModel.songs.isEmpty else { return }
+    var playlist = Playlist(name: "Mix Aleatorio")
+    playlist.songs = albumViewModel.songs
+    playerViewModel.shuffleItem(item: playlist, isFromLocal: false)
+  }
 
-    if UIDevice.current.userInterfaceIdiom == .pad {
-      return min(baseWidth, 700)
+  @ViewBuilder
+  private func quickTile(
+    title: String,
+    subtitle: String,
+    icon: String,
+    accent: Color,
+    surface: Color
+  ) -> some View {
+    HStack(spacing: 12) {
+      Image(systemName: icon)
+        .font(.system(size: 18, weight: .semibold))
+        .foregroundColor(accent)
+        .frame(width: 36, height: 36)
+        .background(accent.opacity(0.14))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+      VStack(alignment: .leading, spacing: 2) {
+        Text(title)
+          .font(.subheadline.weight(.semibold))
+          .foregroundColor(.primary)
+          .lineLimit(1)
+        Text(subtitle)
+          .font(.caption)
+          .foregroundColor(.secondary)
+          .lineLimit(1)
+      }
+
+      Spacer(minLength: 0)
     }
+    .padding(12)
+    .background(surface)
+    .overlay(
+      RoundedRectangle(cornerRadius: 14, style: .continuous)
+        .stroke(accent.opacity(0.18), lineWidth: 0.8)
+    )
+    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+  }
 
-    return baseWidth
+  @ViewBuilder
+  private func albumCarousel(title: String, albums: [Album], surface: Color) -> some View {
+    if !albums.isEmpty {
+      VStack(alignment: .leading, spacing: 10) {
+        Text(title)
+          .customFont(.headline)
+          .fontWeight(.bold)
+          .padding(.horizontal, 16)
+
+        ScrollView(.horizontal, showsIndicators: false) {
+          LazyHStack(spacing: 12) {
+            ForEach(albums.prefix(12), id: \.id) { album in
+              NavigationLink {
+                AlbumView(viewModel: albumViewModel)
+                  .environmentObject(playerViewModel)
+                  .environmentObject(downloadViewModel)
+                  .onAppear {
+                    albumViewModel.setActiveAlbum(album: album)
+                  }
+              } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                  LazyImage(url: URL(string: albumViewModel.getAlbumCoverArt(id: album.id))) { state in
+                    if let image = state.image {
+                      image
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                    } else {
+                      Rectangle()
+                        .fill(surface)
+                        .overlay(
+                          Image(systemName: "music.note")
+                            .foregroundColor(.secondary)
+                        )
+                    }
+                  }
+                  .frame(width: 132, height: 132)
+                  .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                  Text(album.name)
+                    .font(.caption.weight(.semibold))
+                    .foregroundColor(.primary)
+                    .lineLimit(1)
+
+                  Text(album.artist)
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+                }
+                .frame(width: 132, alignment: .leading)
+              }
+              .buttonStyle(.plain)
+            }
+          }
+          .padding(.horizontal, 16)
+        }
+      }
+    }
   }
 
   private var mainContent: some View {
-    GeometryReader { rootGeometry in
-      let contentWidth = homeContentWidth(for: rootGeometry.size.width)
-      let horizontalInset = max((rootGeometry.size.width - contentWidth) / 2, 16)
+    let accent = OrfeoTheme.accentColor(for: accentPreset)
+    let surface = OrfeoTheme.surfaceColor(for: backgroundStyle)
 
-      VStack(spacing: 0) {
-        ScrollView {
-          VStack(alignment: .leading, spacing: 16) {
-            HStack {
-              Text("")
-                .font(.system(size: 32))
-                .foregroundColor(.primary)
-                .fontWeight(.bold)
-                .padding(.vertical)
-              Spacer()
-              Menu {
-                Button(action: {
-                  showLoginSheet = true
-                }) {
-                  if !viewModel.isLoggedIn {
-                    Text("Login")
-                  } else {
-                    Text("Logged in as \(viewModel.user?.name ?? "")")
-                  }
-                }.disabled(viewModel.isLoggedIn)
-                if viewModel.isLoggedIn {
-                  Button(action: {
-                    viewModel.logout()
-                  }) {
-                    Text("Logout")
-                  }
-                }
-              } label: {
-                ZStack {
-                  Image(systemName: "person.crop.circle.fill")
-                    .font(.largeTitle)
-                    .foregroundColor(.accentColor)
+    return ScrollView {
+      VStack(alignment: .leading, spacing: 20) {
+        // Header
+        HStack(alignment: .center) {
+          VStack(alignment: .leading, spacing: 4) {
+            Text("Orfeo")
+              .font(.system(size: 30, weight: .bold))
+              .foregroundColor(.primary)
 
-                  Circle()
-                    .fill(statusColor)
-                    .frame(width: 10, height: 10)
-                    .offset(x: 12, y: -12)
-                }
-              }
+            HStack(spacing: 6) {
+              Circle()
+                .fill(statusColor)
+                .frame(width: 8, height: 8)
+              Text(statusLabel)
+                .font(.caption.weight(.medium))
+                .foregroundColor(.secondary)
             }
-
-            Text("Listening Activity (all time)").customFont(.title2).fontWeight(.bold)
-              .multilineTextAlignment(.leading)
-
-            let statCardSpacing: CGFloat = rootGeometry.size.width <= 390 ? 8 : 16
-
-            HStack(alignment: .top, spacing: statCardSpacing) {
-              StatCard(
-                title: "Total Listens",
-                value: floooViewModel.totalPlay.description,
-                icon: "headphones",
-                color: .purple
-              )
-
-              topArtistCard
-            }
-
-            HStack(alignment: .top, spacing: 16) {
-              topAlbumCard
-            }
-
-            if floooViewModel.stats?.hasTopGenre == true {
-              HStack(alignment: .top, spacing: 16) {
-                topGenreCard
-              }
-            }
-
-            HStack(spacing: 16) {
-              StatCard(
-                title: "Experimental",
-                value: "More data is cooking soon",
-                icon: "chart.pie",
-                color: .indigo,
-                isWide: false,
-                showArrow: false
-              )
-            }
-            Text(
-              "This stat is generated on-device (once every session) and no data is stored or shared with a third party — #selfhosting, baby!"
-            )
-            .frame(maxWidth: .infinity)
-            .multilineTextAlignment(.center)
-            .customFont(.caption1)
-            .lineSpacing(2)
           }
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(.horizontal, horizontalInset)
-          .padding(.bottom, playerContentBottomPadding(viewModel: playerViewModel, iPhoneActive: 100, iPhoneInactive: 12))
+
+          Spacer()
+
+          Menu {
+            Button(action: {
+              showLoginSheet = true
+            }) {
+              if !viewModel.isLoggedIn {
+                Text("Iniciar sesión")
+              } else {
+                Text("Conectado como \(viewModel.user?.name ?? "")")
+              }
+            }
+            .disabled(viewModel.isLoggedIn)
+
+            if viewModel.isLoggedIn {
+              Button(role: .destructive, action: {
+                viewModel.logout()
+              }) {
+                Text("Cerrar sesión")
+              }
+            }
+          } label: {
+            ZStack {
+              Image(systemName: "person.crop.circle.fill")
+                .font(.system(size: 32))
+                .foregroundColor(accent)
+
+              Circle()
+                .fill(statusColor)
+                .frame(width: 10, height: 10)
+                .offset(x: 11, y: -11)
+            }
+          }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+
+        // Quick Actions 2x2
+        LazyVGrid(
+          columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)],
+          spacing: 10
+        ) {
+          NavigationLink {
+            SongsView()
+              .environmentObject(albumViewModel)
+              .environmentObject(playerViewModel)
+              .environmentObject(downloadViewModel)
+          } label: {
+            quickTile(
+              title: "Canciones",
+              subtitle: albumViewModel.songs.isEmpty ? "Biblioteca" : "\(albumViewModel.songs.count) pistas",
+              icon: "music.note",
+              accent: accent,
+              surface: surface
+            )
+          }
+          .buttonStyle(.plain)
+
+          NavigationLink {
+            LikedSongsView()
+              .environmentObject(albumViewModel)
+              .environmentObject(playerViewModel)
+              .environmentObject(downloadViewModel)
+          } label: {
+            quickTile(
+              title: "Me gusta",
+              subtitle: "Favoritas",
+              icon: "heart.fill",
+              accent: accent,
+              surface: surface
+            )
+          }
+          .buttonStyle(.plain)
+
+          Button {
+            playShuffleAll()
+          } label: {
+            quickTile(
+              title: "Aleatorio",
+              subtitle: "Reproducir mix",
+              icon: "shuffle",
+              accent: accent,
+              surface: surface
+            )
+          }
+          .buttonStyle(.plain)
+          .disabled(albumViewModel.songs.isEmpty)
+
+          NavigationLink {
+            PlaylistsView()
+              .environmentObject(albumViewModel)
+              .environmentObject(playerViewModel)
+              .environmentObject(downloadViewModel)
+          } label: {
+            quickTile(
+              title: "Playlists",
+              subtitle: albumViewModel.playlists.isEmpty ? "Listas" : "\(albumViewModel.playlists.count) listas",
+              icon: "music.note.list",
+              accent: accent,
+              surface: surface
+            )
+          }
+          .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 16)
+
+        if !viewModel.isLoggedIn {
+          Button {
+            showLoginSheet = true
+          } label: {
+            HStack {
+              Image(systemName: "server.rack")
+                .foregroundColor(accent)
+              Text("Conectar servidor de música")
+                .font(.subheadline.weight(.semibold))
+              Spacer()
+              Image(systemName: "chevron.right")
+                .font(.caption)
+                .foregroundColor(.secondary)
+            }
+            .padding(14)
+            .background(surface)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+          }
+          .buttonStyle(.plain)
+          .padding(.horizontal, 16)
+        }
+
+        albumCarousel(
+          title: "Escuchado recientemente",
+          albums: albumViewModel.recentlyPlayedAlbums,
+          surface: surface
+        )
+
+        albumCarousel(
+          title: "Agregado recientemente",
+          albums: albumViewModel.recentlyAddedAlbums,
+          surface: surface
+        )
+
+        if !albumViewModel.playlists.isEmpty {
+          VStack(alignment: .leading, spacing: 10) {
+            Text("Tus Playlists")
+              .customFont(.headline)
+              .fontWeight(.bold)
+              .padding(.horizontal, 16)
+
+            LazyVStack(spacing: 8) {
+              ForEach(albumViewModel.playlists.prefix(6), id: \.id) { playlist in
+                NavigationLink {
+                  PlaylistDetailView(playlist: playlist)
+                    .environmentObject(albumViewModel)
+                    .environmentObject(playerViewModel)
+                    .environmentObject(downloadViewModel)
+                } label: {
+                  HStack(spacing: 12) {
+                    Image(systemName: "music.note.list")
+                      .font(.system(size: 16, weight: .semibold))
+                      .foregroundColor(accent)
+                      .frame(width: 40, height: 40)
+                      .background(accent.opacity(0.14))
+                      .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+                    VStack(alignment: .leading, spacing: 2) {
+                      Text(playlist.name)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundColor(.primary)
+                        .lineLimit(1)
+                      Text(playlist.songs.isEmpty ? "Abrir lista" : "\(playlist.songs.count) canciones")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    }
+
+                    Spacer()
+
+                    Image(systemName: "chevron.right")
+                      .font(.caption)
+                      .foregroundColor(.secondary)
+                  }
+                  .padding(.horizontal, 12)
+                  .padding(.vertical, 8)
+                  .background(surface)
+                  .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                .buttonStyle(.plain)
+              }
+            }
+            .padding(.horizontal, 16)
+          }
         }
       }
-      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+      .padding(.bottom, playerContentBottomPadding(viewModel: playerViewModel, iPhoneActive: 120, iPhoneInactive: 24))
     }
+    .background(OrfeoTheme.backgroundColor(for: backgroundStyle).ignoresSafeArea())
     .onAppear {
-      self.floooViewModel.getListeningHistory()
       if viewModel.isLoggedIn {
-        self.albumViewModel.getArtists()
-        self.albumViewModel.fetchAlbums()
+        albumViewModel.fetchRecentlyPlayedAlbums()
+        albumViewModel.fetchRecentlyAddedAlbums()
+        if albumViewModel.playlists.isEmpty {
+          albumViewModel.fetchPlaylists()
+        }
+        if albumViewModel.songs.isEmpty {
+          albumViewModel.fetchAllSongs()
+        }
       }
     }
-  }
-
-  @ViewBuilder
-  private var topArtistCard: some View {
-    let artistName = floooViewModel.stats?.topArtist ?? "N/A"
-    let canNavigate = viewModel.isLoggedIn && floooViewModel.stats?.hasNavigableTopArtist == true
-    let artist =
-      canNavigate
-      ? albumViewModel.artistForNavigation(name: artistName)
-      : nil
-
-    if let artist {
-      NavigationLink {
-        ArtistDetailView(artist: artist)
-          .environmentObject(albumViewModel)
-          .environmentObject(playerViewModel)
-          .environmentObject(downloadViewModel)
-      } label: {
-        StatCard(
-          title: "Top Artist",
-          value: artistName,
-          icon: "music.mic",
-          color: .blue,
-          showArrow: true
-        )
+    .refreshable {
+      if viewModel.isLoggedIn {
+        albumViewModel.fetchRecentlyPlayedAlbums()
+        albumViewModel.fetchRecentlyAddedAlbums()
+        albumViewModel.fetchPlaylists()
+        await albumViewModel.refreshAllSongs()
       }
-      .buttonStyle(.plain)
-    } else {
-      StatCard(
-        title: "Top Artist",
-        value: artistName,
-        icon: "music.mic",
-        color: .blue
-      )
-    }
-  }
-
-  @ViewBuilder
-  private var topGenreCard: some View {
-    let genreName = floooViewModel.stats?.topGenre ?? "N/A"
-    let canNavigate = viewModel.isLoggedIn && floooViewModel.stats?.hasTopGenre == true && !genreName.isEmpty && genreName != "N/A"
-    if canNavigate {
-      NavigationLink {
-        GenreAlbumsView(genre: Genre(name: genreName))
-          .environmentObject(albumViewModel)
-          .environmentObject(playerViewModel)
-          .environmentObject(downloadViewModel)
-      } label: {
-        StatCard(
-          title: "Top Genre",
-          value: genreName,
-          icon: "guitars",
-          color: .orange,
-          isWide: true,
-          showArrow: true
-        )
-      }
-      .buttonStyle(.plain)
-    } else {
-      StatCard(
-        title: "Top Genre",
-        value: genreName,
-        icon: "guitars",
-        color: .orange,
-        isWide: true
-      )
-    }
-  }
-
-  @ViewBuilder
-  private var topAlbumCard: some View {
-    let albumName = floooViewModel.stats?.topAlbum ?? "N/A"
-    let albumArtist = floooViewModel.stats?.topAlbumArtist ?? "N/A"
-    let canNavigate = viewModel.isLoggedIn && floooViewModel.stats?.hasNavigableTopAlbum == true
-    let album =
-      canNavigate
-      ? albumViewModel.albumForNavigation(
-        id: floooViewModel.stats?.topAlbumId ?? "",
-        name: albumName,
-        artist: albumArtist
-      )
-      : nil
-
-    if let album {
-      NavigationLink {
-        AlbumView(viewModel: albumViewModel)
-          .environmentObject(playerViewModel)
-          .environmentObject(downloadViewModel)
-          .onAppear {
-            albumViewModel.setActiveAlbum(album: album)
-          }
-      } label: {
-        StatCard(
-          title: "Top Album",
-          value: albumName,
-          subtitle: albumArtist,
-          icon: "record.circle",
-          color: .pink,
-          isWide: true,
-          showArrow: true
-        )
-      }
-      .buttonStyle(.plain)
-    } else {
-      StatCard(
-        title: "Top Album",
-        value: albumName,
-        subtitle: albumArtist,
-        icon: "record.circle",
-        color: .pink,
-        isWide: true
-      )
     }
   }
 
