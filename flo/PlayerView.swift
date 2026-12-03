@@ -167,8 +167,8 @@ struct PlayerView: View {
       artist: viewModel.nowPlaying.artistName ?? "",
       trackNumber: 0,
       discNumber: 0,
-      bitRate: viewModel.nowPlaying.bitRate,
-      sampleRate: viewModel.nowPlaying.sampleRate,
+      bitRate: Int(viewModel.nowPlaying.bitRate),
+      sampleRate: Int(viewModel.nowPlaying.sampleRate),
       suffix: viewModel.nowPlaying.suffix ?? "",
       duration: viewModel.nowPlaying.duration,
       mediaFileId: id
