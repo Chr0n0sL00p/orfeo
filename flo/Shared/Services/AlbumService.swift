@@ -560,17 +560,27 @@ class AlbumService {
     title: String, suffix: String, progressUpdate: ((Double) -> Void)?,
     completion: @escaping (Result<URL?, Error>) -> Void
   ) -> DownloadRequest {
-    let params: [String: Any] = ["id": id, "format": "raw", "bitrate": bitrate]
+    let selectedRate = UserDefaultsManager.maxBitRate
+    let shouldTranscode = selectedRate != TranscodingSettings.sourceBitRate
+    let endpoint = shouldTranscode ? API.SubsonicEndpoint.stream : API.SubsonicEndpoint.download
+    let targetExt = shouldTranscode ? TranscodingSettings.targetFormat : suffix
+    let params: [String: Any] = shouldTranscode
+      ? ["id": id, "maxBitRate": selectedRate, "format": TranscodingSettings.targetFormat]
+      : ["id": id, "format": "raw", "bitrate": bitrate]
+
+    let safeArtist = artistName.replacingOccurrences(of: "/", with: "_")
+    let safeAlbum = albumName.replacingOccurrences(of: "/", with: "_")
+    let safeTitle = title.replacingOccurrences(of: "/", with: "_")
 
     return APIManager.shared.SubsonicEndpointDownloadNew(
-      endpoint: API.SubsonicEndpoint.download, parameters: params, progressUpdate: progressUpdate
+      endpoint: endpoint, parameters: params, progressUpdate: progressUpdate
     ) { result in
       switch result {
       case .success(let tempFile):
         guard
           let target = LocalFileManager.shared.documentsDirectory?.appendingPathComponent("Media")
-            .appendingPathComponent(artistName).appendingPathComponent(albumName)
-            .appendingPathComponent("\(trackNumber) \(title).\(suffix)")
+            .appendingPathComponent(safeArtist).appendingPathComponent(safeAlbum)
+            .appendingPathComponent("\(trackNumber) \(safeTitle).\(targetExt)")
         else {
           return
         }

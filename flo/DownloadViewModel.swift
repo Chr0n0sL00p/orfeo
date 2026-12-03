@@ -220,6 +220,9 @@ class DownloadViewModel: ObservableObject {
                 print(error)
                 self?.updateItemStatus(itemId: item.id, status: .failed)
               }
+              self?.currentDownloads.remove(item.id)
+              self?.activeDownloads.removeValue(forKey: item.id)
+              self?.processQueue()
             }
           }
         }
