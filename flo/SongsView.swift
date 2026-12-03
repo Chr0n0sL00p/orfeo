@@ -48,8 +48,7 @@ struct SongsView: View {
     for song in filteredSongs {
       let dummyAlbum = Album(
         id: song.albumId.isEmpty ? song.id : song.albumId,
-        name: song.albumName.isEmpty ? "Canciones" : song.albumName,
-        albumCover: ""
+        name: song.albumName.isEmpty ? "Canciones" : song.albumName
       )
       downloadViewModel.addIndividualItem(album: dummyAlbum, song: song)
     }
@@ -91,8 +90,7 @@ struct SongsView: View {
     Button {
       let dummyAlbum = Album(
         id: song.albumId.isEmpty ? song.id : song.albumId,
-        name: song.albumName.isEmpty ? "Canciones" : song.albumName,
-        albumCover: ""
+        name: song.albumName.isEmpty ? "Canciones" : song.albumName
       )
       downloadViewModel.addIndividualItem(album: dummyAlbum, song: song)
     } label: {
@@ -108,168 +106,171 @@ struct SongsView: View {
     }
   }
 
+  @ViewBuilder
+  private func songRow(for song: Song, accent: Color, surface: Color) -> some View {
+    let isCurrent = playerViewModel.nowPlaying.id == song.id
+    HStack(spacing: 10) {
+      LazyImage(url: URL(string: viewModel.getAlbumCoverArt(id: song.albumId))) { state in
+        if let image = state.image {
+          image
+            .resizable()
+            .aspectRatio(contentMode: .fill)
+            .frame(width: 44, height: 44)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        } else {
+          RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .fill(surface)
+            .frame(width: 44, height: 44)
+        }
+      }
+
+      VStack(alignment: .leading, spacing: 2) {
+        HStack(alignment: .center, spacing: 5) {
+          Text(song.title)
+            .customFont(.subheadline)
+            .fontWeight(.semibold)
+            .foregroundColor(isCurrent ? accent : Color(red: 0.96, green: 0.94, blue: 0.89))
+            .multilineTextAlignment(.leading)
+            .lineLimit(1)
+
+          if song.isExplicit {
+            ExplicitBadge(size: .compact)
+          }
+        }
+
+        Text(song.artist)
+          .customFont(.caption1)
+          .foregroundColor(Color(red: 0.57, green: 0.54, blue: 0.49))
+          .lineLimit(1)
+          .multilineTextAlignment(.leading)
+      }
+
+      Spacer(minLength: 6)
+
+      if isCurrent {
+        Image(systemName: playerViewModel.isPlaying ? "waveform" : "pause.fill")
+          .font(.system(size: 12, weight: .semibold))
+          .foregroundColor(accent)
+      } else {
+        Text(timeString(for: song.duration))
+          .customFont(.caption2)
+          .foregroundColor(Color(red: 0.50, green: 0.48, blue: 0.44))
+      }
+
+      Menu {
+        songActionsMenuContent(for: song)
+      } label: {
+        Image(systemName: "ellipsis")
+          .font(.system(size: 14, weight: .semibold))
+          .foregroundColor(Color(red: 0.72, green: 0.69, blue: 0.63))
+          .frame(width: 30, height: 30)
+          .contentShape(Rectangle())
+      }
+    }
+    .padding(.horizontal, 10)
+    .padding(.vertical, 5)
+    .background(
+      RoundedRectangle(cornerRadius: 10, style: .continuous)
+        .fill(isCurrent ? accent.opacity(0.12) : Color.clear)
+    )
+    .overlay(
+      RoundedRectangle(cornerRadius: 10, style: .continuous)
+        .stroke(isCurrent ? accent.opacity(0.26) : Color.clear, lineWidth: 0.8)
+    )
+    .padding(.horizontal, 6)
+    .contentShape(Rectangle())
+    .onTapGesture {
+      guard let selectedSongIdx = viewModel.songs.firstIndex(where: { $0.id == song.id }) else {
+        return
+      }
+      var playlist = Playlist(name: "\"All Tracks\"")
+      playlist.songs = viewModel.songs
+      playerViewModel.playBySong(idx: selectedSongIdx, item: playlist, isFromLocal: false)
+    }
+    .contextMenu {
+      songActionsMenuContent(for: song)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  @ViewBuilder
+  private func headerActionsBar(accent: Color, surface: Color) -> some View {
+    if !filteredSongs.isEmpty {
+      HStack(spacing: 8) {
+        Button {
+          playAll(shuffled: false)
+        } label: {
+          HStack(spacing: 6) {
+            Image(systemName: "play.fill")
+              .font(.system(size: 12, weight: .semibold))
+            Text("Reproducir")
+              .font(.system(size: 13, weight: .semibold))
+          }
+          .frame(maxWidth: .infinity)
+          .padding(.vertical, 8)
+          .background(accent)
+          .foregroundColor(Color(red: 0.06, green: 0.05, blue: 0.04))
+          .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(.plain)
+
+        Button {
+          playAll(shuffled: true)
+        } label: {
+          HStack(spacing: 6) {
+            Image(systemName: "shuffle")
+              .font(.system(size: 12, weight: .semibold))
+            Text("Aleatorio")
+              .font(.system(size: 13, weight: .semibold))
+          }
+          .frame(maxWidth: .infinity)
+          .padding(.vertical, 8)
+          .background(surface)
+          .foregroundColor(accent)
+          .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+              .stroke(accent.opacity(0.32), lineWidth: 1)
+          )
+          .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(.plain)
+
+        Button {
+          showDownloadAllConfirm = true
+        } label: {
+          HStack(spacing: 5) {
+            Image(systemName: "arrow.down.circle.fill")
+              .font(.system(size: 12, weight: .semibold))
+            Text("Descargar todo")
+              .font(.system(size: 12, weight: .semibold))
+          }
+          .padding(.horizontal, 12)
+          .padding(.vertical, 8)
+          .background(surface)
+          .foregroundColor(accent)
+          .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+              .stroke(accent.opacity(0.32), lineWidth: 1)
+          )
+          .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(.plain)
+      }
+      .padding(.horizontal, 14)
+      .padding(.bottom, 6)
+    }
+  }
+
   var body: some View {
     let accent = OrfeoTheme.accentColor(for: accentPreset)
     let surface = OrfeoTheme.surfaceColor(for: backgroundStyle)
 
     ScrollView {
       LazyVStack(spacing: 2) {
-        if !filteredSongs.isEmpty {
-          VStack(spacing: 6) {
-            HStack(spacing: 8) {
-              Button {
-                playAll(shuffled: false)
-              } label: {
-                HStack(spacing: 6) {
-                  Image(systemName: "play.fill")
-                    .font(.system(size: 12, weight: .semibold))
-                  Text("Reproducir")
-                    .font(.system(size: 13, weight: .semibold))
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-                .background(accent)
-                .foregroundColor(Color(red: 0.06, green: 0.05, blue: 0.04))
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-              }
-              .buttonStyle(.plain)
-
-              Button {
-                playAll(shuffled: true)
-              } label: {
-                HStack(spacing: 6) {
-                  Image(systemName: "shuffle")
-                    .font(.system(size: 12, weight: .semibold))
-                  Text("Aleatorio")
-                    .font(.system(size: 13, weight: .semibold))
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-                .background(surface)
-                .foregroundColor(accent)
-                .overlay(
-                  RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(accent.opacity(0.32), lineWidth: 1)
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-              }
-              .buttonStyle(.plain)
-
-              Button {
-                showDownloadAllConfirm = true
-              } label: {
-                HStack(spacing: 5) {
-                  Image(systemName: "arrow.down.circle.fill")
-                    .font(.system(size: 12, weight: .semibold))
-                  Text("Descargar todo")
-                    .font(.system(size: 12, weight: .semibold))
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(surface)
-                .foregroundColor(accent)
-                .overlay(
-                  RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(accent.opacity(0.32), lineWidth: 1)
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-              }
-              .buttonStyle(.plain)
-            }
-          }
-          .padding(.horizontal, 14)
-          .padding(.bottom, 6)
-        }
+        headerActionsBar(accent: accent, surface: surface)
 
         ForEach(filteredSongs, id: \.id) { song in
-          let isCurrent = playerViewModel.nowPlaying.id == song.id
-          HStack(spacing: 10) {
-            LazyImage(url: URL(string: viewModel.getAlbumCoverArt(id: song.albumId))) { state in
-              if let image = state.image {
-                image
-                  .resizable()
-                  .aspectRatio(contentMode: .fill)
-                  .frame(width: 44, height: 44)
-                  .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-              } else {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                  .fill(surface)
-                  .frame(width: 44, height: 44)
-              }
-            }
-
-            VStack(alignment: .leading, spacing: 2) {
-              HStack(alignment: .center, spacing: 5) {
-                Text(song.title)
-                  .customFont(.subheadline)
-                  .fontWeight(.semibold)
-                  .foregroundColor(isCurrent ? accent : Color(red: 0.96, green: 0.94, blue: 0.89))
-                  .multilineTextAlignment(.leading)
-                  .lineLimit(1)
-
-                if song.isExplicit {
-                  ExplicitBadge(size: .compact)
-                }
-              }
-
-              Text(song.artist)
-                .customFont(.caption1)
-                .foregroundColor(Color(red: 0.57, green: 0.54, blue: 0.49))
-                .lineLimit(1)
-                .multilineTextAlignment(.leading)
-            }
-
-            Spacer(minLength: 6)
-
-            if isCurrent {
-              Image(systemName: playerViewModel.isPlaying ? "waveform" : "pause.fill")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(accent)
-            } else {
-              Text(timeString(for: song.duration))
-                .customFont(.caption2)
-                .foregroundColor(Color(red: 0.50, green: 0.48, blue: 0.44))
-            }
-
-            Menu {
-              songActionsMenuContent(for: song)
-            } label: {
-              Image(systemName: "ellipsis")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundColor(Color(red: 0.72, green: 0.69, blue: 0.63))
-                .frame(width: 30, height: 30)
-                .contentShape(Rectangle())
-            }
-          }
-          .padding(.horizontal, 10)
-          .padding(.vertical, 5)
-          .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-              .fill(isCurrent ? accent.opacity(0.12) : Color.clear)
-          )
-          .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-              .stroke(isCurrent ? accent.opacity(0.26) : Color.clear, lineWidth: 0.8)
-          )
-          .padding(.horizontal, 6)
-          .contentShape(Rectangle())
-          .onTapGesture {
-            guard let selectedSongIdx = viewModel.songs.firstIndex(where: { $0.id == song.id })
-            else {
-              return
-            }
-
-            var playlist = Playlist(name: "\"All Tracks\"")
-            playlist.songs = viewModel.songs
-
-            playerViewModel.playBySong(
-              idx: selectedSongIdx, item: playlist, isFromLocal: false
-            )
-          }
-          .contextMenu {
-            songActionsMenuContent(for: song)
-          }
-          .frame(maxWidth: .infinity, alignment: .leading)
+          songRow(for: song, accent: accent, surface: surface)
         }
       }
       .padding(.top, 4)
@@ -277,7 +278,7 @@ struct SongsView: View {
       .catalystAwareNavigationTitle("Songs")
       .onAppear {
         if viewModel.playlists.isEmpty {
-          viewModel.fetchPlaylists()
+          viewModel.getPlaylists()
         }
       }
       .refreshable {

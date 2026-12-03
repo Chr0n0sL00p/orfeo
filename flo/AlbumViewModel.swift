@@ -770,7 +770,7 @@ extension AlbumViewModel {
     AlbumService.shared.createPlaylist(name: trimmed, songIds: [initialSong.id]) { [weak self] ok in
       if ok {
         DispatchQueue.main.async {
-          self?.fetchPlaylists()
+          self?.getPlaylists()
         }
       }
     }
@@ -780,7 +780,7 @@ extension AlbumViewModel {
     AlbumService.shared.addSongToPlaylist(playlistId: playlist.id, songId: song.id) { [weak self] ok in
       if ok {
         DispatchQueue.main.async {
-          self?.fetchPlaylists()
+          self?.getPlaylists()
         }
       }
     }
