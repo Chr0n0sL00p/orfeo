@@ -339,11 +339,15 @@ enum OrfeoTheme {
     }()
 
     let tabAppearance = UITabBarAppearance()
-    tabAppearance.configureWithOpaqueBackground()
-    tabAppearance.backgroundColor = barBg
-    tabAppearance.shadowColor = accent.withAlphaComponent(0.18)
+    if #available(iOS 26.0, *) {
+      tabAppearance.configureWithDefaultBackground()
+    } else {
+      tabAppearance.configureWithOpaqueBackground()
+      tabAppearance.backgroundColor = barBg
+      tabAppearance.shadowColor = accent.withAlphaComponent(0.18)
+    }
 
-    let inactive = UIColor(red: 0.52, green: 0.50, blue: 0.47, alpha: 1.0)
+    let inactive = UIColor(red: 0.65, green: 0.62, blue: 0.58, alpha: 1.0)
     for itemAppearance in [
       tabAppearance.stackedLayoutAppearance,
       tabAppearance.inlineLayoutAppearance,

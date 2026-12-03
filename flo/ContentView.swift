@@ -999,50 +999,33 @@ struct ContentView: View {
                 #if targetEnvironment(macCatalyst)
                   24
                 #else
-                  return isPad ? 0 : (40 + bottomPadding)
+                  return isPad ? 0 : (54 + bottomPadding)
                 #endif
               }()
 
-              ZStack(alignment: .bottom) {
-                if !isPad && playerPresence.hasNowPlaying && !isPlayerExpanded {
-                  LinearGradient(
-                    colors: [
-                      OrfeoTheme.backgroundColor(for: orfeoBackgroundStyle).opacity(0),
-                      OrfeoTheme.backgroundColor(for: orfeoBackgroundStyle).opacity(0.92),
-                      OrfeoTheme.backgroundColor(for: orfeoBackgroundStyle),
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                  )
-                  .frame(height: 150)
-                  .allowsHitTesting(false)
-                  .ignoresSafeArea(edges: .bottom)
+              FloatingPlayerView(viewModel: playerViewModel)
+                .frame(maxWidth: playerWidth ?? .infinity)
+                .padding(.bottom, playerBottomPadding)
+                .opacity(playerPresence.hasNowPlaying ? 1 : 0)
+                .offset(
+                  x: {
+                    let x = playerCenterOffsetX + self.floatingPlayerOffsetX
+                    return x.isFinite ? x : 0
+                  }(),
+                  y: isPlayerExpanded ? offScreenY : 0
+                )
+                .animation(.spring(duration: 0.2), value: isPlayerExpanded)
+                .onTapGesture {
+                  self.isPlayerExpanded = true
                 }
-
-                FloatingPlayerView(viewModel: playerViewModel)
-                  .frame(maxWidth: playerWidth ?? .infinity)
-                  .padding(.bottom, playerBottomPadding)
-                  .opacity(playerPresence.hasNowPlaying ? 1 : 0)
-                  .offset(
-                    x: {
-                      let x = playerCenterOffsetX + self.floatingPlayerOffsetX
-                      return x.isFinite ? x : 0
-                    }(),
-                    y: isPlayerExpanded ? offScreenY : 0
-                  )
-                  .animation(.spring(duration: 0.2), value: isPlayerExpanded)
-                  .onTapGesture {
-                    self.isPlayerExpanded = true
+                .modifier(
+                  SwipeToCloseModifier(
+                    enabled: allowSwipeToClose, offsetX: $floatingPlayerOffsetX,
+                    isSwipping: $isSwipping, threshold: swipeThreshold
+                  ) {
+                    playerViewModel.destroyPlayerAndQueue()
                   }
-                  .modifier(
-                    SwipeToCloseModifier(
-                      enabled: allowSwipeToClose, offsetX: $floatingPlayerOffsetX,
-                      isSwipping: $isSwipping, threshold: swipeThreshold
-                    ) {
-                      playerViewModel.destroyPlayerAndQueue()
-                    }
-                  )
-              }
+                )
             }
           }
         }
