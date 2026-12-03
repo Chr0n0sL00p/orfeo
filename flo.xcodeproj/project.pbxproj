@@ -840,7 +840,6 @@
 				C4B7E6A42F3C1001001D9A01 /* PrivacyInfo.xcprivacy in Resources */,
 				C4E8D9632B763BAB00C2353E /* Preview Assets.xcassets in Resources */,
 				C4E8D9602B763BAB00C2353E /* Assets.xcassets in Resources */,
-				C4CBBA742FBA223C00F0DE75 /* floIcon.icon in Resources */,
 				C4E958982CA033BC00BBF394 /* Localizable.xcstrings in Resources */,
 				C415F55F2C11A34C00E3E1D2 /* PlusJakartaSans-VariableFont_wght.ttf in Resources */,
 			);
@@ -1288,7 +1287,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = AppIconAlt1;
-				ASSETCATALOG_COMPILER_APPICON_NAME = floIcon;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				"CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = flo/flo.entitlements;
@@ -1350,7 +1349,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = AppIconAlt1;
-				ASSETCATALOG_COMPILER_APPICON_NAME = floIcon;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				"CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = flo/flo.entitlements;
