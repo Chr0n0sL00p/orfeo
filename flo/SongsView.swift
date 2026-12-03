@@ -11,10 +11,15 @@ import SwiftUI
 struct SongsView: View {
   @EnvironmentObject private var viewModel: AlbumViewModel
   @EnvironmentObject private var playerViewModel: PlayerViewModel
+  @EnvironmentObject private var downloadViewModel: DownloadViewModel
   @AppStorage(UserDefaultsKeys.orfeoAccentPreset) private var accentPreset = "gold"
   @AppStorage(UserDefaultsKeys.orfeoBackgroundStyle) private var backgroundStyle = "obsidian"
 
   @State private var searchSong = ""
+  @State private var songForNewPlaylist: Song?
+  @State private var newPlaylistName = ""
+  @State private var songToDelete: Song?
+  @State private var showDownloadAllConfirm = false
 
   var filteredSongs: [Song] {
     if searchSong.isEmpty {
@@ -38,82 +43,166 @@ struct SongsView: View {
     }
   }
 
+  private func downloadAllFiltered() {
+    guard !filteredSongs.isEmpty else { return }
+    for song in filteredSongs {
+      let dummyAlbum = Album(
+        id: song.albumId.isEmpty ? song.id : song.albumId,
+        name: song.albumName.isEmpty ? "Canciones" : song.albumName,
+        albumCover: ""
+      )
+      downloadViewModel.addIndividualItem(album: dummyAlbum, song: song)
+    }
+  }
+
+  @ViewBuilder
+  private func songActionsMenuContent(for song: Song) -> some View {
+    QueueMenuButtons(
+      player: playerViewModel, song: song, contextName: "All Tracks",
+      isFromLocal: false)
+
+    Divider()
+
+    Button {
+      viewModel.startMix(from: song, playerViewModel: playerViewModel)
+    } label: {
+      Label("Hacer un Mix", systemImage: "sparkles")
+    }
+
+    Button {
+      newPlaylistName = ""
+      songForNewPlaylist = song
+    } label: {
+      Label("Crear playlist...", systemImage: "text.badge.plus")
+    }
+
+    if !viewModel.playlists.isEmpty {
+      Menu {
+        ForEach(viewModel.playlists, id: \.id) { pl in
+          Button(pl.name) {
+            viewModel.addSongToPlaylist(playlist: pl, song: song)
+          }
+        }
+      } label: {
+        Label("Agregar a playlist", systemImage: "music.note.list")
+      }
+    }
+
+    Button {
+      let dummyAlbum = Album(
+        id: song.albumId.isEmpty ? song.id : song.albumId,
+        name: song.albumName.isEmpty ? "Canciones" : song.albumName,
+        albumCover: ""
+      )
+      downloadViewModel.addIndividualItem(album: dummyAlbum, song: song)
+    } label: {
+      Label("Descargar", systemImage: "arrow.down.circle")
+    }
+
+    Divider()
+
+    Button(role: .destructive) {
+      songToDelete = song
+    } label: {
+      Label("Eliminar del servidor", systemImage: "trash")
+    }
+  }
+
   var body: some View {
     let accent = OrfeoTheme.accentColor(for: accentPreset)
     let surface = OrfeoTheme.surfaceColor(for: backgroundStyle)
 
     ScrollView {
-      LazyVStack(spacing: 4) {
+      LazyVStack(spacing: 2) {
         if !filteredSongs.isEmpty {
-          HStack(spacing: 10) {
-            Button {
-              playAll(shuffled: false)
-            } label: {
-              HStack(spacing: 7) {
-                Image(systemName: "play.fill")
-                  .font(.system(size: 13, weight: .semibold))
-                Text("Reproducir")
-                  .font(.system(size: 14, weight: .semibold))
+          VStack(spacing: 6) {
+            HStack(spacing: 8) {
+              Button {
+                playAll(shuffled: false)
+              } label: {
+                HStack(spacing: 6) {
+                  Image(systemName: "play.fill")
+                    .font(.system(size: 12, weight: .semibold))
+                  Text("Reproducir")
+                    .font(.system(size: 13, weight: .semibold))
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .background(accent)
+                .foregroundColor(Color(red: 0.06, green: 0.05, blue: 0.04))
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
               }
-              .frame(maxWidth: .infinity)
-              .padding(.vertical, 10)
-              .background(accent)
-              .foregroundColor(Color(red: 0.06, green: 0.05, blue: 0.04))
-              .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            }
-            .buttonStyle(.plain)
+              .buttonStyle(.plain)
 
-            Button {
-              playAll(shuffled: true)
-            } label: {
-              HStack(spacing: 7) {
-                Image(systemName: "shuffle")
-                  .font(.system(size: 13, weight: .semibold))
-                Text("Aleatorio")
-                  .font(.system(size: 14, weight: .semibold))
+              Button {
+                playAll(shuffled: true)
+              } label: {
+                HStack(spacing: 6) {
+                  Image(systemName: "shuffle")
+                    .font(.system(size: 12, weight: .semibold))
+                  Text("Aleatorio")
+                    .font(.system(size: 13, weight: .semibold))
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .background(surface)
+                .foregroundColor(accent)
+                .overlay(
+                  RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(accent.opacity(0.32), lineWidth: 1)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
               }
-              .frame(maxWidth: .infinity)
-              .padding(.vertical, 10)
-              .background(surface)
-              .foregroundColor(accent)
-              .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                  .stroke(accent.opacity(0.32), lineWidth: 1)
-              )
-              .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+              .buttonStyle(.plain)
+
+              Button {
+                showDownloadAllConfirm = true
+              } label: {
+                HStack(spacing: 5) {
+                  Image(systemName: "arrow.down.circle.fill")
+                    .font(.system(size: 12, weight: .semibold))
+                  Text("Descargar todo")
+                    .font(.system(size: 12, weight: .semibold))
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(surface)
+                .foregroundColor(accent)
+                .overlay(
+                  RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(accent.opacity(0.32), lineWidth: 1)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+              }
+              .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
           }
-          .padding(.horizontal, 16)
-          .padding(.bottom, 10)
+          .padding(.horizontal, 14)
+          .padding(.bottom, 6)
         }
 
         ForEach(filteredSongs, id: \.id) { song in
           let isCurrent = playerViewModel.nowPlaying.id == song.id
-          HStack(spacing: 12) {
+          HStack(spacing: 10) {
             LazyImage(url: URL(string: viewModel.getAlbumCoverArt(id: song.albumId))) { state in
               if let image = state.image {
                 image
                   .resizable()
                   .aspectRatio(contentMode: .fill)
-                  .frame(width: 52, height: 52)
-                  .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                  .frame(width: 44, height: 44)
+                  .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
               } else {
-                ZStack {
-                  surface
-                  Image(systemName: "music.note")
-                    .font(.system(size: 16))
-                    .foregroundColor(accent.opacity(0.55))
-                }
-                .frame(width: 52, height: 52)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                  .fill(surface)
+                  .frame(width: 44, height: 44)
               }
             }
 
-            VStack(alignment: .leading, spacing: 3) {
-              HStack(alignment: .center, spacing: 6) {
+            VStack(alignment: .leading, spacing: 2) {
+              HStack(alignment: .center, spacing: 5) {
                 Text(song.title)
-                  .customFont(.headline)
+                  .customFont(.subheadline)
+                  .fontWeight(.semibold)
                   .foregroundColor(isCurrent ? accent : Color(red: 0.96, green: 0.94, blue: 0.89))
                   .multilineTextAlignment(.leading)
                   .lineLimit(1)
@@ -124,35 +213,45 @@ struct SongsView: View {
               }
 
               Text(song.artist)
-                .customFont(.subheadline)
+                .customFont(.caption1)
                 .foregroundColor(Color(red: 0.57, green: 0.54, blue: 0.49))
                 .lineLimit(1)
                 .multilineTextAlignment(.leading)
             }
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 6)
 
             if isCurrent {
               Image(systemName: playerViewModel.isPlaying ? "waveform" : "pause.fill")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 12, weight: .semibold))
                 .foregroundColor(accent)
             } else {
               Text(timeString(for: song.duration))
-                .customFont(.caption1)
+                .customFont(.caption2)
                 .foregroundColor(Color(red: 0.50, green: 0.48, blue: 0.44))
             }
+
+            Menu {
+              songActionsMenuContent(for: song)
+            } label: {
+              Image(systemName: "ellipsis")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(Color(red: 0.72, green: 0.69, blue: 0.63))
+                .frame(width: 30, height: 30)
+                .contentShape(Rectangle())
+            }
           }
-          .padding(.horizontal, 12)
-          .padding(.vertical, 7)
+          .padding(.horizontal, 10)
+          .padding(.vertical, 5)
           .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
               .fill(isCurrent ? accent.opacity(0.12) : Color.clear)
           )
           .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
               .stroke(isCurrent ? accent.opacity(0.26) : Color.clear, lineWidth: 0.8)
           )
-          .padding(.horizontal, 8)
+          .padding(.horizontal, 6)
           .contentShape(Rectangle())
           .onTapGesture {
             guard let selectedSongIdx = viewModel.songs.firstIndex(where: { $0.id == song.id })
@@ -168,21 +267,69 @@ struct SongsView: View {
             )
           }
           .contextMenu {
-            QueueMenuButtons(
-              player: playerViewModel, song: song, contextName: "All Tracks",
-              isFromLocal: false)
+            songActionsMenuContent(for: song)
           }
           .frame(maxWidth: .infinity, alignment: .leading)
         }
       }
-      .padding(.top, 8)
-      .padding(.bottom, playerContentBottomPadding(viewModel: playerViewModel, iPhoneActive: 130, iPhoneInactive: 24))
+      .padding(.top, 4)
+      .padding(.bottom, playerContentBottomPadding(viewModel: playerViewModel, iPhoneActive: 110, iPhoneInactive: 20))
       .catalystAwareNavigationTitle("Songs")
+      .onAppear {
+        if viewModel.playlists.isEmpty {
+          viewModel.fetchPlaylists()
+        }
+      }
       .refreshable {
         await viewModel.refreshAllSongs()
       }
       .catalystAwareSearch(text: $searchSong, prompt: "Buscar canción o artista")
     }
     .background(OrfeoTheme.backgroundColor(for: backgroundStyle).ignoresSafeArea())
+    .alert("Nueva Playlist", isPresented: Binding(
+      get: { songForNewPlaylist != nil },
+      set: { if !$0 { songForNewPlaylist = nil } }
+    )) {
+      TextField("Nombre de la playlist", text: $newPlaylistName)
+      Button("Crear") {
+        if let song = songForNewPlaylist {
+          viewModel.createPlaylist(name: newPlaylistName, initialSong: song)
+        }
+        songForNewPlaylist = nil
+      }
+      Button("Cancelar", role: .cancel) {
+        songForNewPlaylist = nil
+      }
+    } message: {
+      if let song = songForNewPlaylist {
+        Text("Se creará con \"\(song.title)\"")
+      }
+    }
+    .alert("Eliminar del servidor", isPresented: Binding(
+      get: { songToDelete != nil },
+      set: { if !$0 { songToDelete = nil } }
+    )) {
+      Button("Eliminar", role: .destructive) {
+        if let song = songToDelete {
+          viewModel.deleteSongFromServer(song)
+        }
+        songToDelete = nil
+      }
+      Button("Cancelar", role: .cancel) {
+        songToDelete = nil
+      }
+    } message: {
+      if let song = songToDelete {
+        Text("¿Eliminar \"\(song.title)\" permanentemente del servidor?")
+      }
+    }
+    .alert("Descargar todo", isPresented: $showDownloadAllConfirm) {
+      Button("Descargar (\(filteredSongs.count))") {
+        downloadAllFiltered()
+      }
+      Button("Cancelar", role: .cancel) {}
+    } message: {
+      Text("Se agregarán \(filteredSongs.count) canciones a la cola de descargas.")
+    }
   }
 }

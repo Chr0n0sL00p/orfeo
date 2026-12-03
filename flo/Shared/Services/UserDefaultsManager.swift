@@ -118,7 +118,8 @@ class UserDefaultsManager {
 
   static var LRCLIBServerURL: String {
     get {
-      return UserDefaults.standard.string(forKey: UserDefaultsKeys.LRCLIBServerURL) ?? ""
+      let val = UserDefaults.standard.string(forKey: UserDefaultsKeys.LRCLIBServerURL)
+      return (val == nil || val!.isEmpty) ? "https://lrclib.net" : val!
     }
 
     set {

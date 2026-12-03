@@ -37,7 +37,7 @@ struct PlayerView: View {
           return min(400, size.width * 0.4)
         } else {
           // Compact / narrow window (iPad vertical / Slide Over): clamp to available width
-          return max(0, min(300, size.width - 32))
+          return max(0, min(330, size.width - 40))
         }
       }()
       ZStack {
@@ -164,19 +164,19 @@ struct PlayerView: View {
         .cornerRadius(30)
         .padding(.top, topSafeInset + 8)
 
-      Spacer()
+      Spacer(minLength: 10).frame(maxHeight: 24)
       albumCoverArt(imageSize: imageSize)
 
-      Spacer().frame(height: horizontalSizeClass == .regular ? 44 : 36)
+      Spacer().frame(height: horizontalSizeClass == .regular ? 28 : 20)
 
-      VStack(alignment: .center, spacing: 10) {
+      VStack(alignment: .center, spacing: 6) {
         nowPlayingTrackLabel
 
         nowPlayingArtistLabel
       }
-      .padding(.horizontal, 30)
+      .padding(.horizontal, 24)
 
-      Spacer()
+      Spacer(minLength: 10).frame(maxHeight: 24)
 
       if viewModel.isLiveRadio {
         HStack {

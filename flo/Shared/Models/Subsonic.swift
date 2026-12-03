@@ -119,3 +119,24 @@ struct SubsonicSong: Codable {
       explicitStatus: ExplicitStatus(from: explicitStatus))
   }
 }
+
+
+struct SimilarSongs2Response: Codable {
+  struct SubsonicResponseBody: Codable {
+    struct SimilarSongs2: Codable {
+      let song: [SubsonicSong]?
+    }
+
+    let similarSongs2: SimilarSongs2?
+  }
+
+  let subsonicResponse: SubsonicResponseBody
+
+  enum CodingKeys: String, CodingKey {
+    case subsonicResponse = "subsonic-response"
+  }
+
+  var songs: [Song] {
+    return (subsonicResponse.similarSongs2?.song ?? []).map { $0.toSong() }
+  }
+}

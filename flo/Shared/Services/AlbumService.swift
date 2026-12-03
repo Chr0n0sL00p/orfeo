@@ -854,3 +854,116 @@ struct Genre: Codable, Identifiable, Hashable {
   }
 }
 
+
+
+extension AlbumService {
+  func getSimilarSongs(
+    songId: String,
+    count: Int = 25,
+    completion: @escaping (Result<[Song], Error>) -> Void
+  ) {
+    let params: [String: Any] = ["id": songId, "count": count]
+    APIManager.shared.SubsonicEndpointRequest(
+      endpoint: API.SubsonicEndpoint.similarSongs,
+      parameters: params
+    ) { (response: DataResponse<SimilarSongs2Response, AFError>) in
+      switch response.result {
+      case .success(let res):
+        completion(.success(res.songs))
+      case .failure(let error):
+        completion(.failure(error))
+      }
+    }
+  }
+
+  func createPlaylist(
+    name: String,
+    songIds: [String],
+    completion: @escaping (Bool) -> Void
+  ) {
+    let authSession = AuthService.shared.sessionSnapshot()
+    var components = URLComponents(
+      string: "\(UserDefaultsManager.serverBaseURL)\(API.SubsonicEndpoint.createPlaylist)\(authSession.subsonicCredentials)"
+    )
+    var items = components?.queryItems ?? []
+    items.append(URLQueryItem(name: "name", value: name))
+    for sid in songIds {
+      items.append(URLQueryItem(name: "songId", value: sid))
+    }
+    components?.queryItems = items
+
+    guard let url = components?.url?.absoluteString else {
+      completion(false)
+      return
+    }
+
+    APIManager.shared.session.request(url)
+      .validate(statusCode: 200..<300)
+      .response { response in
+        APIManager.notifySessionExpiredIfNeeded(
+          response: response.response, error: response.error, authSession: authSession)
+        completion(response.error == nil)
+      }
+  }
+
+  func addSongToPlaylist(
+    playlistId: String,
+    songId: String,
+    completion: @escaping (Bool) -> Void
+  ) {
+    let authSession = AuthService.shared.sessionSnapshot()
+    var components = URLComponents(
+      string: "\(UserDefaultsManager.serverBaseURL)\(API.SubsonicEndpoint.updatePlaylist)\(authSession.subsonicCredentials)"
+    )
+    var items = components?.queryItems ?? []
+    items.append(URLQueryItem(name: "playlistId", value: playlistId))
+    items.append(URLQueryItem(name: "songIdToAdd", value: songId))
+    components?.queryItems = items
+
+    guard let url = components?.url?.absoluteString else {
+      completion(false)
+      return
+    }
+
+    APIManager.shared.session.request(url)
+      .validate(statusCode: 200..<300)
+      .response { response in
+        APIManager.notifySessionExpiredIfNeeded(
+          response: response.response, error: response.error, authSession: authSession)
+        completion(response.error == nil)
+      }
+  }
+
+  func deleteSongFromServer(songId: String, completion: @escaping (Bool) -> Void) {
+    guard var components = URLComponents(string: UserDefaultsManager.serverBaseURL) else {
+      completion(false)
+      return
+    }
+    components.scheme = "http"
+    components.port = 4550
+    components.path = "/api/delete"
+    components.query = nil
+
+    guard let url = components.url?.absoluteString else {
+      completion(false)
+      return
+    }
+
+    let body: [String: Any] = ["id": songId, "confirm": true]
+    APIManager.shared.session.request(
+      url,
+      method: .post,
+      parameters: body,
+      encoding: JSONEncoding.default
+    )
+    .validate(statusCode: 200..<300)
+    .response { response in
+      let ok = response.error == nil
+      if ok {
+        let scanUrl = "\(UserDefaultsManager.serverBaseURL)\(API.SubsonicEndpoint.startScan)\(AuthService.shared.getCreds(key: "subsonicToken"))"
+        APIManager.shared.session.request(scanUrl).response { _ in }
+      }
+      completion(ok)
+    }
+  }
+}

@@ -735,3 +735,67 @@ class AlbumViewModel: ObservableObject {
     }
   }
 }
+
+
+extension AlbumViewModel {
+  func startMix(from seed: Song, playerViewModel: PlayerViewModel) {
+    AlbumService.shared.getSimilarSongs(songId: seed.id, count: 25) { [weak self] result in
+      DispatchQueue.main.async {
+        var mixSongs: [Song] = [seed]
+        switch result {
+        case .success(let similar):
+          let extras = similar.filter { $0.id != seed.id }
+          mixSongs.append(contentsOf: extras)
+        case .failure:
+          break
+        }
+        if mixSongs.count < 5, let self = self {
+          let sameArtist = self.songs.filter { $0.id != seed.id && $0.artist == seed.artist }
+          let others = self.songs.filter { $0.id != seed.id && $0.artist != seed.artist }.shuffled().prefix(15)
+          for s in (sameArtist + Array(others)) where !mixSongs.contains(where: { $0.id == s.id }) {
+            mixSongs.append(s)
+            if mixSongs.count >= 25 { break }
+          }
+        }
+        var mix = Playlist(name: "Mix: \(seed.title)")
+        mix.songs = mixSongs
+        playerViewModel.playBySong(idx: 0, item: mix, isFromLocal: false)
+      }
+    }
+  }
+
+  func createPlaylist(name: String, initialSong: Song) {
+    let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return }
+    AlbumService.shared.createPlaylist(name: trimmed, songIds: [initialSong.id]) { [weak self] ok in
+      if ok {
+        DispatchQueue.main.async {
+          self?.fetchPlaylists()
+        }
+      }
+    }
+  }
+
+  func addSongToPlaylist(playlist: Playlist, song: Song) {
+    AlbumService.shared.addSongToPlaylist(playlistId: playlist.id, songId: song.id) { [weak self] ok in
+      if ok {
+        DispatchQueue.main.async {
+          self?.fetchPlaylists()
+        }
+      }
+    }
+  }
+
+  func deleteSongFromServer(_ song: Song) {
+    AlbumService.shared.deleteSongFromServer(songId: song.id) { [weak self] ok in
+      if ok {
+        DispatchQueue.main.async {
+          self?.songs.removeAll { $0.id == song.id }
+          self?.starredSongs.removeAll { $0.id == song.id }
+          self?.album.songs.removeAll { $0.id == song.id }
+          self?.playlist.songs.removeAll { $0.id == song.id }
+        }
+      }
+    }
+  }
+}

@@ -15,87 +15,176 @@ struct SongView: View {
   var playerViewModel: PlayerViewModel
   var isDownloadScreen: Bool = false
 
+  @State private var songForNewPlaylist: Song?
+  @State private var newPlaylistName = ""
+  @State private var songToDelete: Song?
+
+  @ViewBuilder
+  private func trackMenuContent(idx: Int, song: Song) -> some View {
+    QueueMenuButtons(
+      player: playerViewModel, song: song, contextName: viewModel.album.name,
+      isFromLocal: viewModel.isDownloaded)
+
+    if !viewModel.isDownloaded {
+      Divider()
+
+      Button {
+        viewModel.startMix(from: song, playerViewModel: playerViewModel)
+      } label: {
+        Label("Hacer un Mix", systemImage: "sparkles")
+      }
+
+      Button {
+        newPlaylistName = ""
+        songForNewPlaylist = song
+      } label: {
+        Label("Crear playlist...", systemImage: "text.badge.plus")
+      }
+
+      if !viewModel.playlists.isEmpty {
+        Menu {
+          ForEach(viewModel.playlists, id: \.id) { pl in
+            Button(pl.name) {
+              viewModel.addSongToPlaylist(playlist: pl, song: song)
+            }
+          }
+        } label: {
+          Label("Agregar a playlist", systemImage: "music.note.list")
+        }
+      }
+    }
+
+    if !song.fileUrl.isEmpty {
+      Button(role: .destructive) {
+        viewModel.removeDownloadSong(album: viewModel.album, songId: song.id)
+        viewModel.setActiveAlbum(album: viewModel.album)
+        if isDownloadScreen {
+          dismiss()
+          viewModel.fetchDownloadedAlbums()
+        }
+      } label: {
+        Label("Quitar descarga", systemImage: "arrow.down.circle")
+      }
+    } else {
+      Button {
+        viewModel.downloadAlbum(viewModel.album)
+        downloadViewModel.addIndividualItem(
+          album: viewModel.album, song: viewModel.album.songs[idx])
+      } label: {
+        Label("Descargar", systemImage: "arrow.down.circle")
+      }
+    }
+
+    if !viewModel.isDownloaded {
+      Divider()
+
+      Button(role: .destructive) {
+        songToDelete = song
+      } label: {
+        Label("Eliminar del servidor", systemImage: "trash")
+      }
+    }
+  }
+
   var body: some View {
-    VStack {
+    VStack(spacing: 2) {
       ForEach(Array(viewModel.album.songs.enumerated()), id: \.element) { idx, song in
-        VStack {
-          HStack(alignment: .top) {
-            Text(
-              viewModel.isViewingPlaylistDownload
-                ? "\(idx + 1)" : "\(song.trackNumber.description)"
-            )
-              .customFont(.caption1)
+        HStack(alignment: .center, spacing: 8) {
+          Text(
+            viewModel.isViewingPlaylistDownload
+              ? "\(idx + 1)" : "\(song.trackNumber.description)"
+          )
+          .customFont(.caption1)
+          .foregroundColor(.gray)
+          .frame(width: 24, alignment: .trailing)
+
+          VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .center, spacing: 5) {
+              Text(song.title)
+                .fontWeight(.medium)
+                .lineLimit(1)
+
+              if song.isExplicit {
+                ExplicitBadge(size: .compact)
+              }
+            }
+
+            if song.id.hasPrefix("pl:") || viewModel.album.albumArtist != viewModel.album.artist {
+              Text(song.artist)
+                .customFont(.caption1)
+                .foregroundColor(.gray)
+                .lineLimit(1)
+            }
+          }
+
+          Spacer()
+
+          if !song.fileUrl.isEmpty {
+            Image(systemName: "arrow.down.circle.fill")
+              .font(.system(size: 13))
+          }
+
+          Text(timeString(for: song.duration)).customFont(.caption2).foregroundColor(.gray)
+
+          Menu {
+            trackMenuContent(idx: idx, song: song)
+          } label: {
+            Image(systemName: "ellipsis")
+              .font(.system(size: 14, weight: .semibold))
               .foregroundColor(.gray)
-              .padding(.trailing, 5)
-
-            VStack(alignment: .leading) {
-              HStack(alignment: .center, spacing: 6) {
-                Text(song.title)
-                  .fontWeight(.medium)
-                  .lineLimit(1)
-
-                if song.isExplicit {
-                  ExplicitBadge(size: .compact)
-                }
-              }
-
-              if song.id.hasPrefix("pl:") {
-                Text(song.artist).customFont(.caption1).offset(y: 5)
-              } else {
-                if viewModel.album.albumArtist != viewModel.album.artist {
-                  Text(song.artist).customFont(.caption1).offset(y: 5)
-                }
-              }
-
-              Spacer()
-            }
-
-            Spacer()
-
-            if !song.fileUrl.isEmpty {
-              Image(systemName: "arrow.down.circle.fill")
-                .font(.system(size: 14))
-            }
-
-            Text(timeString(for: song.duration)).customFont(.caption1)
+              .frame(width: 28, height: 28)
+              .contentShape(Rectangle())
           }
         }
-        .padding()
-        .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-        .listRowSeparator(.hidden)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
         .contentShape(Rectangle())
         .onTapGesture {
           playerViewModel.playBySong(
             idx: idx, item: viewModel.album, isFromLocal: viewModel.isDownloaded)
         }
         .contextMenu {
-          QueueMenuButtons(
-            player: playerViewModel, song: song, contextName: viewModel.album.name,
-            isFromLocal: viewModel.isDownloaded)
-
-          if !song.fileUrl.isEmpty {
-              Button(role: .destructive) {
-                viewModel.removeDownloadSong(album: viewModel.album, songId: song.id)
-                viewModel.setActiveAlbum(album: viewModel.album)
-                if isDownloadScreen {
-                  dismiss()
-                  viewModel.fetchDownloadedAlbums()
-                }
-              } label: {
-                Label("Remove Download", systemImage: "arrow.down.circle")
-              }
-            } else {
-              Button {
-                viewModel.downloadAlbum(viewModel.album)
-                downloadViewModel.addIndividualItem(
-                  album: viewModel.album, song: viewModel.album.songs[idx])
-              } label: {
-                Label("Download", systemImage: "arrow.down.circle")
-              }
-            }
+          trackMenuContent(idx: idx, song: song)
         }
       }
       .listStyle(PlainListStyle()).customFont(.body)
+    }
+    .alert("Nueva Playlist", isPresented: Binding(
+      get: { songForNewPlaylist != nil },
+      set: { if !$0 { songForNewPlaylist = nil } }
+    )) {
+      TextField("Nombre de la playlist", text: $newPlaylistName)
+      Button("Crear") {
+        if let song = songForNewPlaylist {
+          viewModel.createPlaylist(name: newPlaylistName, initialSong: song)
+        }
+        songForNewPlaylist = nil
+      }
+      Button("Cancelar", role: .cancel) {
+        songForNewPlaylist = nil
+      }
+    } message: {
+      if let song = songForNewPlaylist {
+        Text("Se creará con \"\(song.title)\"")
+      }
+    }
+    .alert("Eliminar del servidor", isPresented: Binding(
+      get: { songToDelete != nil },
+      set: { if !$0 { songToDelete = nil } }
+    )) {
+      Button("Eliminar", role: .destructive) {
+        if let song = songToDelete {
+          viewModel.deleteSongFromServer(song)
+        }
+        songToDelete = nil
+      }
+      Button("Cancelar", role: .cancel) {
+        songToDelete = nil
+      }
+    } message: {
+      if let song = songToDelete {
+        Text("¿Eliminar \"\(song.title)\" permanentemente del servidor?")
+      }
     }
   }
 }
