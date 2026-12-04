@@ -197,8 +197,19 @@ class PlayerViewModel: ObservableObject {
     if !lastPlayData.isEmpty && queueActiveIdx < lastPlayData.count {
       self.progress = UserDefaultsManager.nowPlayingProgress
       self.playbackMode = UserDefaultsManager.playbackMode
+      self.isShuffling = UserDefaultsManager.isShuffling
       self.addToQueue(
         idx: UserDefaultsManager.queueActiveIdx, item: lastPlayData, playAudio: false)
+      if self.isShuffling && self.queue.count > 1 && self.queue.indices.contains(self.activeQueueIdx) {
+        let current = self.queue[self.activeQueueIdx]
+        var others = self.queue
+        others.remove(at: self.activeQueueIdx)
+        others.shuffle()
+        self.queue = [current] + others
+        self.activeQueueIdx = 0
+        UserDefaultsManager.queueActiveIdx = 0
+        self.resyncGaplessQueue()
+      }
 
       // if users played more than half of the song then it's considered as saved
       if self.progress > scrobbleThreshold {
@@ -417,7 +428,8 @@ class PlayerViewModel: ObservableObject {
         guard let self else { return }
         let status = self.player?.timeControlStatus
         let empty = self.playerItem?.isPlaybackBufferEmpty ?? false
-        if (status == .waitingToPlayAtSpecifiedRate || empty), self.isPlaying {
+        let isLocalAsset = (self.playerItem?.asset as? AVURLAsset)?.url.isFileURL == true
+        if isLocalAsset, (status == .waitingToPlayAtSpecifiedRate || empty), self.isPlaying {
           let current = CMTimeGetSeconds(self.player?.currentTime() ?? .zero)
           if current.isFinite {
             let nudge = min(max(current + 0.5, 0), max(self.totalDuration - 0.4, 0))
@@ -588,8 +600,17 @@ class PlayerViewModel: ObservableObject {
   }
 
   func addToQueue(idx: Int, item: [QueueEntity], playAudio: Bool = true) {
-    self.activeQueueIdx = idx
-    self.queue = item
+    if self.isShuffling && playAudio && item.count > 1 && item.indices.contains(idx) {
+      let current = item[idx]
+      var others = item
+      others.remove(at: idx)
+      others.shuffle()
+      self.queue = [current] + others
+      self.activeQueueIdx = 0
+    } else {
+      self.activeQueueIdx = idx
+      self.queue = item
+    }
     self.setNowPlaying(playAudio: playAudio)
   }
 
@@ -1590,6 +1611,7 @@ class PlayerViewModel: ObservableObject {
   func shuffleCurrentQueue() {
     let currentSongId = queue.indices.contains(activeQueueIdx) ? queue[activeQueueIdx].id : nil
     self.isShuffling.toggle()
+    UserDefaultsManager.isShuffling = self.isShuffling
 
     if self.isShuffling {
       if queue.count > 1, queue.indices.contains(activeQueueIdx) {

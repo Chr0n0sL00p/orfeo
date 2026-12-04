@@ -25,6 +25,7 @@ class UserDefaultsManager {
       UserDefaultsKeys.nowPlayingProgress,
       UserDefaultsKeys.queueActiveIdx,
       UserDefaultsKeys.playbackMode,
+      UserDefaultsKeys.isShuffling,
     ]
 
     for key in keys {
@@ -64,6 +65,15 @@ class UserDefaultsManager {
     }
     set {
       UserDefaults.standard.set(newValue, forKey: UserDefaultsKeys.nowPlayingProgress)
+    }
+  }
+
+  static var isShuffling: Bool {
+    get {
+      return UserDefaults.standard.bool(forKey: UserDefaultsKeys.isShuffling)
+    }
+    set {
+      UserDefaults.standard.set(newValue, forKey: UserDefaultsKeys.isShuffling)
     }
   }
 

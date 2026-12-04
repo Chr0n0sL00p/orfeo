@@ -22,20 +22,42 @@ class AlbumService {
       "\(UserDefaultsManager.serverBaseURL)\(API.SubsonicEndpoint.stream)\(AuthService.shared.getCreds(key: "subsonicToken"))&id=\(id)&maxBitRate=\(maxBitrate)&format=\(format)"
   }
 
+  func resolveLocalDownloadedFileURL(storedPath: String) -> URL? {
+    guard !storedPath.isEmpty else { return nil }
+    if LocalFileManager.shared.fileExists(fileName: storedPath),
+      let url = LocalFileManager.shared.fileURL(for: storedPath)
+    {
+      return url
+    }
+    let nsPath = storedPath as NSString
+    let ext = nsPath.pathExtension.lowercased()
+    if ext != TranscodingSettings.targetFormat {
+      let mp3Path = nsPath.deletingPathExtension + "." + TranscodingSettings.targetFormat
+      if LocalFileManager.shared.fileExists(fileName: mp3Path),
+        let url = LocalFileManager.shared.fileURL(for: mp3Path)
+      {
+        return url
+      }
+    }
+    return nil
+  }
+
   func getStreamUrl(id: String) -> String {
     if let localStream = CoreDataManager.shared.getRecordByKey(
       entity: SongEntity.self, key: \SongEntity.mediaFileId, value: id
     ).first,
       let localPath = localStream.fileURL,
-      !localPath.isEmpty,
-      LocalFileManager.shared.fileExists(fileName: localPath),
-      let fileUrl = LocalFileManager.shared.fileURL(for: localPath)
+      let fileUrl = resolveLocalDownloadedFileURL(storedPath: localPath)
     {
       return fileUrl.absoluteString
     }
 
     if let cachedUrl = StreamCacheManager.shared.cachedFileURL(mediaFileId: id) {
-      return cachedUrl.absoluteString
+      let wantsTranscode = UserDefaultsManager.maxBitRate != TranscodingSettings.sourceBitRate
+      let cachedIsFlac = cachedUrl.pathExtension.lowercased() == "flac"
+      if !(wantsTranscode && cachedIsFlac) {
+        return cachedUrl.absoluteString
+      }
     }
 
     return buildRemoteStreamUrl(id: id)
@@ -478,14 +500,19 @@ class AlbumService {
     let checkExistingSong = CoreDataManager.shared.getRecordByKey(
       entity: SongEntity.self, key: \SongEntity.id, value: songId, limit: 1)
 
+    let targetExt =
+      UserDefaultsManager.maxBitRate != TranscodingSettings.sourceBitRate
+      ? TranscodingSettings.targetFormat : song.suffix
+    let safeArtist = (isFromPlaylist ? "Various Artists" : song.artist).replacingOccurrences(of: "/", with: "_")
+    let safeAlbum = (albumName ?? "Unknown Albums").replacingOccurrences(of: "/", with: "_")
+    let safeTitle = song.title.replacingOccurrences(of: "/", with: "_")
     let fileURL =
-      "Media/\(isFromPlaylist ? "Various Artists" : song.artist)/\(albumName ?? "Unknown Albums")/\(Int16(song.trackNumber)) \(song.title).\(song.suffix)"
+      "Media/\(safeArtist)/\(safeAlbum)/\(Int16(song.trackNumber)) \(safeTitle).\(targetExt)"
 
     let resolvedAlbumName = !song.albumName.isEmpty ? song.albumName : (albumName ?? "")
 
     if let existingSong = checkExistingSong.first {
-      existingSong.fileURL =
-        "Media/\(isFromPlaylist ? "Various Artists" : song.artist)/\(albumName ?? "Unknown Albums")/\(Int16(song.trackNumber)) \(song.title).\(song.suffix)"
+      existingSong.fileURL = fileURL
       existingSong.albumName = resolvedAlbumName
       existingSong.status = status
       existingSong.position = position
@@ -975,5 +1002,42 @@ extension AlbumService {
       }
       completion(ok)
     }
+  }
+}
+
+
+extension AlbumService {
+  func getAllDownloadedSongs() -> [Song] {
+    let records = CoreDataManager.shared.getRecordByKey(
+      entity: SongEntity.self, key: \SongEntity.status, value: "Downloaded"
+    )
+    var seenMediaIds = Set<String>()
+    var result: [Song] = []
+    for entity in records {
+      let mediaId = entity.mediaFileId ?? entity.id ?? ""
+      guard !mediaId.isEmpty, !seenMediaIds.contains(mediaId) else { continue }
+      let storedPath = entity.fileURL ?? ""
+      guard let localUrl = resolveLocalDownloadedFileURL(storedPath: storedPath) else { continue }
+      seenMediaIds.insert(mediaId)
+      result.append(
+        Song(
+          id: entity.id ?? mediaId,
+          title: entity.title ?? "Sin título",
+          albumId: entity.albumId ?? "",
+          albumName: entity.albumName ?? "",
+          artist: entity.artistName ?? "Artista desconocido",
+          trackNumber: Int(entity.trackNumber),
+          discNumber: Int(entity.discNumber),
+          bitRate: Int(entity.bitRate),
+          sampleRate: Int(entity.sampleRate),
+          suffix: localUrl.pathExtension.isEmpty ? (entity.suffix ?? "mp3") : localUrl.pathExtension,
+          duration: entity.duration,
+          mediaFileId: mediaId,
+          fileUrl: localUrl.path,
+          explicitStatus: ExplicitStatus(from: entity.explicitStatus)
+        )
+      )
+    }
+    return result.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
   }
 }

@@ -11,74 +11,104 @@ struct CachedSongsView: View {
   @EnvironmentObject private var playerViewModel: PlayerViewModel
 
   let songs: [Song]
+  var title: String = "Cached"
 
   var body: some View {
     ScrollView {
-      LazyVStack {
-        ForEach(Array(songs.enumerated()), id: \.element.id) { idx, song in
-          VStack {
-            HStack {
-              LazyImage(url: URL(string: viewModel.getAlbumCoverArt(id: song.albumId))) { state in
-                if let image = state.image {
-                  image
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .frame(width: 60, height: 60)
-                    .clipShape(
-                      RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    )
-                } else {
-                  Color("PlayerColor").frame(width: 60, height: 60)
-                    .cornerRadius(5)
-                }
-              }
-
-              VStack(alignment: .leading) {
-                HStack(alignment: .center, spacing: 6) {
-                  Text(song.title)
-                    .customFont(.headline)
-                    .multilineTextAlignment(.leading)
-                    .lineLimit(2)
-
-                  if song.isExplicit {
-                    ExplicitBadge(size: .compact)
-                  }
-                }
-                .padding(.bottom, 3)
-
-                Text(song.artist)
-                  .customFont(.subheadline)
-                  .foregroundColor(.gray)
-                  .lineLimit(2)
-                  .multilineTextAlignment(.leading)
-              }
-              .padding(.horizontal, 10)
-
-              Spacer()
-
-              Text(timeString(for: song.duration)).customFont(.caption1)
+      LazyVStack(spacing: 4) {
+        if !songs.isEmpty {
+          HStack(spacing: 10) {
+            Button {
+              let collection = SongCollection(id: "local-songs-\(title)", name: title, songs: songs)
+              playerViewModel.playBySong(idx: 0, item: collection, isFromLocal: true)
+            } label: {
+              Label("Reproducir", systemImage: "play.fill")
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 9)
+                .background(Color.accentColor)
+                .foregroundColor(.black)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
-            .padding(.horizontal)
-            .background(Color.clear)
+            .buttonStyle(.plain)
 
-            Divider()
+            Button {
+              let collection = SongCollection(id: "local-songs-\(title)", name: title, songs: songs)
+              playerViewModel.shuffleItem(item: collection, isFromLocal: true)
+            } label: {
+              Label("Aleatorio", systemImage: "shuffle")
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 9)
+                .background(Color.gray.opacity(0.18))
+                .foregroundColor(.accentColor)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+            .buttonStyle(.plain)
           }
+          .padding(.horizontal, 16)
+          .padding(.bottom, 8)
+        }
+
+        ForEach(Array(songs.enumerated()), id: \.element.id) { idx, song in
+          HStack(spacing: 10) {
+            LazyImage(url: URL(string: viewModel.getAlbumCoverArt(id: song.albumId))) { state in
+              if let image = state.image {
+                image
+                  .resizable()
+                  .aspectRatio(contentMode: .fill)
+                  .frame(width: 44, height: 44)
+                  .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+              } else {
+                Color("PlayerColor")
+                  .frame(width: 44, height: 44)
+                  .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+              }
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+              HStack(alignment: .center, spacing: 5) {
+                Text(song.title)
+                  .customFont(.subheadline)
+                  .fontWeight(.semibold)
+                  .lineLimit(1)
+
+                if song.isExplicit {
+                  ExplicitBadge(size: .compact)
+                }
+              }
+
+              Text(song.artist)
+                .customFont(.caption1)
+                .foregroundColor(.gray)
+                .lineLimit(1)
+            }
+
+            Spacer()
+
+            Text(timeString(for: song.duration))
+              .customFont(.caption2)
+              .foregroundColor(.gray)
+          }
+          .padding(.horizontal, 14)
+          .padding(.vertical, 5)
+          .contentShape(Rectangle())
           .onTapGesture {
-            let cached = SongCollection(id: "cached-songs", name: "Cached", songs: songs)
-            playerViewModel.playBySong(idx: idx, item: cached, isFromLocal: true)
+            let collection = SongCollection(id: "local-songs-\(title)", name: title, songs: songs)
+            playerViewModel.playBySong(idx: idx, item: collection, isFromLocal: true)
           }
           .contextMenu {
             QueueMenuButtons(
-              player: playerViewModel, song: song, contextName: "Cached",
+              player: playerViewModel, song: song, contextName: title,
               isFromLocal: true)
           }
           .frame(maxWidth: .infinity, alignment: .leading)
         }
       }
-      .padding(.top, 10)
+      .padding(.top, 8)
       .padding(
         .bottom, playerContentBottomPadding(viewModel: playerViewModel, iPhoneActive: 100, iPhoneInactive: 0))
     }
-    .navigationTitle("Cached")
+    .navigationTitle(title)
   }
 }

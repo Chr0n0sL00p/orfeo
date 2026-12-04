@@ -10,6 +10,7 @@ import SwiftUI
 struct DownloadsView: View {
   @State private var searchAlbum = ""
   @State private var cachedSongs: [Song] = []
+  @State private var downloadedSongs: [Song] = []
 
   @ObservedObject var viewModel: AlbumViewModel
 
@@ -59,7 +60,7 @@ struct DownloadsView: View {
             .padding(.top, 8)
         #endif
         ScrollView {
-        if viewModel.downloadedAlbums.isEmpty && cachedSongs.isEmpty {
+        if viewModel.downloadedAlbums.isEmpty && cachedSongs.isEmpty && downloadedSongs.isEmpty {
           VStack(alignment: .center) {
             Image("Downloads").resizable().aspectRatio(contentMode: .fit).frame(width: 300)
               .padding()
@@ -79,6 +80,35 @@ struct DownloadsView: View {
             }.padding(.horizontal, 20).foregroundStyle(.tint)
           }
           .frame(maxWidth: .infinity)
+        }
+
+        // All downloaded songs section (offline playback)
+        if !downloadedSongs.isEmpty {
+          NavigationLink {
+            CachedSongsView(viewModel: viewModel, songs: downloadedSongs, title: "Descargas")
+          } label: {
+            HStack {
+              Image(systemName: "arrow.down.circle.fill")
+                .font(.title3)
+                .foregroundColor(.accentColor)
+                .frame(width: 40)
+              VStack(alignment: .leading) {
+                Text("Todas las canciones descargadas")
+                  .customFont(.headline)
+                Text("\(downloadedSongs.count) canciones offline")
+                  .customFont(.caption1)
+                  .foregroundColor(.gray)
+              }
+              Spacer()
+              Image(systemName: "chevron.right")
+                .foregroundColor(.gray)
+            }
+            .padding(.horizontal)
+            .padding(.vertical, 10)
+          }
+          .buttonStyle(.plain)
+
+          Divider().padding(.horizontal)
         }
 
         // Cached songs section
@@ -143,6 +173,7 @@ struct DownloadsView: View {
       }
       .onAppear {
         cachedSongs = StreamCacheManager.shared.getCachedSongs()
+        downloadedSongs = AlbumService.shared.getAllDownloadedSongs()
       }
       }
     }
