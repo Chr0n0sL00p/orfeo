@@ -644,7 +644,8 @@ class PlayerViewModel: ObservableObject {
     removeUpcomingItems()
 
     self.manuallyActivatedItem = newItem
-    self.player?.automaticallyWaitsToMinimizeStalling = false
+    let isLocalItem = (newItem.asset as? AVURLAsset)?.url.isFileURL ?? false
+    self.player?.automaticallyWaitsToMinimizeStalling = !isLocalItem
     self.player?.volume = playbackVolume
     self.player?.removeAllItems()
     self.player?.insert(newItem, after: nil)
@@ -883,28 +884,15 @@ class PlayerViewModel: ObservableObject {
       return
     }
 
-    // Orfeo: si la siguiente canción es remota, disparar precarga inmediata en StreamCacheManager
-    // y encolar el AVPlayerItem con 15s de buffer para cambio instantáneo al presionar Siguiente.
+    // Orfeo: si la siguiente canción ya está local (descargada o en caché), encolarla al instante.
+    // Si es remota, iniciar precarga en StreamCacheManager cuando no compita y esperar al deadline
+    // (15s antes del final) para encolar el stream remoto, evitando dos transcodings HTTP simultáneos.
     if let localItem = makePlayerItem(forQueueIndex: nextIdx, allowRemote: false) {
       insertQueuedNext(localItem, at: nextIdx, after: currentItem)
       return
     }
 
-    if queue.indices.contains(nextIdx), let nextSongId = queue[nextIdx].id, !nextSongId.isEmpty {
-      StreamCacheManager.shared.cacheSong(
-        mediaFileId: nextSongId,
-        originalSuffix: queue[nextIdx].suffix,
-        from: queue[nextIdx]
-      ) { [weak self] success in
-        guard success else { return }
-        self?.upgradeQueuedNextToLocalIfPossible()
-      }
-    }
-
-    if let remoteItem = makePlayerItem(forQueueIndex: nextIdx, allowRemote: true) {
-      remoteItem.preferredForwardBufferDuration = 15.0
-      insertQueuedNext(remoteItem, at: nextIdx, after: currentItem)
-    }
+    gaplessLog("prime: next idx=\(nextIdx) not local yet — waiting for cache/deadline")
   }
 
   private func insertQueuedNext(_ item: AVPlayerItem, at idx: Int, after currentItem: AVPlayerItem) {

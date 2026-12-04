@@ -110,8 +110,27 @@ class DownloadViewModel: ObservableObject {
     processQueue()
   }
 
+  func addBatchItems(songs: [Song]) {
+    var existingIds = Set(downloadItems.map { $0.id })
+    var added = false
+    for song in songs {
+      let songId = song.id
+      guard !songId.isEmpty, !existingIds.contains(songId) else { continue }
+      existingIds.insert(songId)
+      let albumName = song.albumName.isEmpty ? "Canciones" : song.albumName
+      let queue = DownloadItem(
+        id: songId, albumId: song.albumId, album: albumName, isPlaylist: false,
+        title: "\(song.artist) - \(song.title)", song: song, playlistIndex: -1)
+      downloadItems.append(queue)
+      added = true
+    }
+    if added {
+      processQueue()
+    }
+  }
+
   func processQueue() {
-    let maxConcurrentDownloads = ProcessInfo.processInfo.activeProcessorCount / 2
+    let maxConcurrentDownloads = min(2, max(1, ProcessInfo.processInfo.activeProcessorCount / 2))
     let downloadedTracks = downloadItems.filter { $0.status == .completed }
 
     if downloadedTracks.count >= maxConcurrentDownloads * 2 {

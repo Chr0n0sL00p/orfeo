@@ -45,13 +45,7 @@ struct SongsView: View {
 
   private func downloadAllFiltered() {
     guard !filteredSongs.isEmpty else { return }
-    for song in filteredSongs {
-      let dummyAlbum = Album(
-        id: song.albumId.isEmpty ? song.id : song.albumId,
-        name: song.albumName.isEmpty ? "Canciones" : song.albumName
-      )
-      downloadViewModel.addIndividualItem(album: dummyAlbum, song: song)
-    }
+    downloadViewModel.addBatchItems(songs: filteredSongs)
   }
 
   @ViewBuilder
