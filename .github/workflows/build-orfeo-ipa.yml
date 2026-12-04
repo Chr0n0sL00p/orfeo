@@ -5,6 +5,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-ipa:
     runs-on: macos-latest
@@ -29,8 +32,10 @@ jobs:
             -project flo.xcodeproj \
             -scheme flo \
             -configuration Release \
-            -destination 'generic/platform=iOS' \
+            -destination "generic/platform=iOS" \
             -derivedDataPath build \
+            MARKETING_VERSION="2.6.${{ github.run_number }}" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
@@ -44,7 +49,6 @@ jobs:
           echo "Found app: $APP_PATH"
           mkdir -p Payload
           cp -R "$APP_PATH" Payload/
-          # Eliminar Watch app embebida si existe (evita errores de firma con Apple ID gratuito en Sideloadly)
           rm -rf Payload/*.app/Watch
           zip -qry Orfeo.ipa Payload
           ls -lh Orfeo.ipa
@@ -55,3 +59,53 @@ jobs:
           name: Orfeo-iOS-IPA
           path: Orfeo.ipa
           retention-days: 30
+
+      - name: Publish Release & SideStore Source JSON
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest Orfeo.ipa --clobber
+          else
+            gh release create latest Orfeo.ipa --title "Orfeo iOS Latest" --notes "Actualizacion automatica para SideStore"
+          fi
+
+          IPA_SIZE=$(stat -f%z Orfeo.ipa)
+          BUILD_DATE=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          VER="2.6.${{ github.run_number }}"
+
+          cat << JSON > orfeo-sidestore.json
+          {
+            "name": "Orfeo",
+            "identifier": "cl.abraham.orfeo.source",
+            "subtitle": "Reproductor Hi-Fi Navidrome",
+            "apps": [
+              {
+                "name": "Orfeo",
+                "bundleIdentifier": "cl.abraham.orfeo",
+                "developerName": "Abraham Grundt",
+                "subtitle": "Cliente musical Hi-Fi para Navidrome",
+                "localizedDescription": "Reproductor nativo iOS para Navidrome con letras LRCLIB, descargas offline 320 kbps y modo aleatorio persistente.",
+                "tintColor": "#D4AF37",
+                "category": "music",
+                "versions": [
+                  {
+                    "version": "${VER}",
+                    "buildVersion": "${{ github.run_number }}",
+                    "date": "${BUILD_DATE}",
+                    "localizedDescription": "Build automatico #${{ github.run_number }}",
+                    "downloadURL": "https://github.com/Chr0n0sL00p/orfeo/releases/download/latest/Orfeo.ipa",
+                    "size": ${IPA_SIZE},
+                    "minOSVersion": "16.0"
+                  }
+                ]
+              }
+            ]
+          }
+          JSON
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add orfeo-sidestore.json
+          git commit -m "Update SideStore source.json v${VER} [skip ci]" || true
+          git push origin HEAD:main
