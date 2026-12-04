@@ -116,7 +116,7 @@ struct Login: View {
           .customFont(.body)
           .multilineTextAlignment(.center)
       } else {
-        Text("Thanks for choosing flo!")
+        Text("Bienvenido a Orfeo")
           .customFont(.title1)
           .fontWeight(.bold)
           .multilineTextAlignment(.center)

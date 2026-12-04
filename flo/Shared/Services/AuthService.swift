@@ -106,10 +106,13 @@ class AuthService {
     serverUrl: String, username: String, password: String,
     completion: @escaping (AuthResult<UserAuth>) -> Void
   ) {
-    let serverBaseUrl = UserDefaultsManager.serverBaseURL
-    let isServerBaseURLExist = serverBaseUrl != ""
+    let trimmedInput = serverUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+      .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+    let storedBase = UserDefaultsManager.serverBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+      .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+    let effectiveBase = trimmedInput.isEmpty ? storedBase : trimmedInput
 
-    let url = "\(isServerBaseURLExist ? serverBaseUrl : serverUrl)\(API.NDEndpoint.login)"
+    let url = "\(effectiveBase)\(API.NDEndpoint.login)"
 
     let parameters: [String: Any] = ["username": username, "password": password]
 

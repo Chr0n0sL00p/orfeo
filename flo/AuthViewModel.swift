@@ -160,6 +160,12 @@ class AuthViewModel: ObservableObject {
 
   func login() {
     isSubmitting = true
+    let normalizedUrl = serverUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+      .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+    if !normalizedUrl.isEmpty {
+      serverUrl = normalizedUrl
+      UserDefaultsManager.serverBaseURL = normalizedUrl
+    }
 
     AuthService.shared.login(serverUrl: serverUrl, username: username, password: password) {
       result in
