@@ -46,14 +46,16 @@ struct SongsView: View {
   }
 
   private func prepareMissingDownload() {
-    let missing = filteredSongs.filter { !AlbumService.shared.isSongDownloaded(mediaFileId: $0.id) }
+    let downloadedSet = AlbumService.shared.getDownloadedMediaIdSet()
+    let missing = filteredSongs.filter { !downloadedSet.contains($0.id) }
     missingSongsCount = missing.count
     alreadyDownloadedCount = filteredSongs.count - missing.count
     prepareMissingDownload()
   }
 
   private func downloadMissingFiltered() {
-    let missing = filteredSongs.filter { !AlbumService.shared.isSongDownloaded(mediaFileId: $0.id) }
+    let downloadedSet = AlbumService.shared.getDownloadedMediaIdSet()
+    let missing = filteredSongs.filter { !downloadedSet.contains($0.id) }
     guard !missing.isEmpty else { return }
     downloadViewModel.addBatchItems(songs: missing)
   }

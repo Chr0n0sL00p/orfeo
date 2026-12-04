@@ -704,6 +704,7 @@ struct ContentView: View {
                 SongsView()
                   .environmentObject(albumViewModel)
                   .environmentObject(playerViewModel)
+                  .environmentObject(downloadViewModel)
                   .onAppear {
                     albumViewModel.fetchAllSongs()
                   }

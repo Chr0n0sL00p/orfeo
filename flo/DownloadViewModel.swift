@@ -113,6 +113,7 @@ class DownloadViewModel: ObservableObject {
 
   func addBatchItems(songs: [Song]) {
     var existingIds = Set(downloadItems.map { $0.id })
+    let alreadyDownloaded = AlbumService.shared.getDownloadedMediaIdSet()
     var added = false
     for song in songs {
       let songId = song.id

@@ -310,6 +310,7 @@ struct LibraryView: View {
             SongsView()
               .environmentObject(viewModel)
               .environmentObject(playerViewModel)
+              .environmentObject(downloadViewModel)
               .onAppear {
                 viewModel.fetchAllSongs()
               }
@@ -1078,6 +1079,7 @@ struct LibraryView: View {
         SongsView()
           .environmentObject(viewModel)
           .environmentObject(playerViewModel)
+          .environmentObject(downloadViewModel)
           .onAppear { viewModel.fetchAllSongs() }
       )
       ScrollView(.horizontal, showsIndicators: false) {
