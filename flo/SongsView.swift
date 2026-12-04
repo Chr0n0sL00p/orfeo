@@ -50,7 +50,7 @@ struct SongsView: View {
     let missing = filteredSongs.filter { !downloadedSet.contains($0.id) }
     missingSongsCount = missing.count
     alreadyDownloadedCount = filteredSongs.count - missing.count
-    prepareMissingDownload()
+    showDownloadAllConfirm = true
   }
 
   private func downloadMissingFiltered() {
@@ -244,23 +244,19 @@ struct SongsView: View {
         Button {
           prepareMissingDownload()
         } label: {
-          HStack(spacing: 5) {
-            Image(systemName: "arrow.down.circle.fill")
-              .font(.system(size: 12, weight: .semibold))
-            Text("Descargar faltantes")
-              .font(.system(size: 12, weight: .semibold))
-          }
-          .padding(.horizontal, 12)
-          .padding(.vertical, 8)
-          .background(surface)
-          .foregroundColor(accent)
-          .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-              .stroke(accent.opacity(0.32), lineWidth: 1)
-          )
-          .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+          Image(systemName: "arrow.down.circle.fill")
+            .font(.system(size: 16, weight: .semibold))
+            .frame(width: 38, height: 34)
+            .background(surface)
+            .foregroundColor(accent)
+            .overlay(
+              RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(accent.opacity(0.32), lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Descargar faltantes")
       }
       .padding(.horizontal, 14)
       .padding(.bottom, 6)
