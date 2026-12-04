@@ -20,6 +20,8 @@ struct SongsView: View {
   @State private var newPlaylistName = ""
   @State private var songToDelete: Song?
   @State private var showDownloadAllConfirm = false
+  @State private var missingSongsCount: Int = 0
+  @State private var alreadyDownloadedCount: Int = 0
 
   var filteredSongs: [Song] {
     if searchSong.isEmpty {
@@ -43,9 +45,17 @@ struct SongsView: View {
     }
   }
 
-  private func downloadAllFiltered() {
-    guard !filteredSongs.isEmpty else { return }
-    downloadViewModel.addBatchItems(songs: filteredSongs)
+  private func prepareMissingDownload() {
+    let missing = filteredSongs.filter { !AlbumService.shared.isSongDownloaded(mediaFileId: $0.id) }
+    missingSongsCount = missing.count
+    alreadyDownloadedCount = filteredSongs.count - missing.count
+    prepareMissingDownload()
+  }
+
+  private func downloadMissingFiltered() {
+    let missing = filteredSongs.filter { !AlbumService.shared.isSongDownloaded(mediaFileId: $0.id) }
+    guard !missing.isEmpty else { return }
+    downloadViewModel.addBatchItems(songs: missing)
   }
 
   @ViewBuilder
@@ -230,12 +240,12 @@ struct SongsView: View {
         .buttonStyle(.plain)
 
         Button {
-          showDownloadAllConfirm = true
+          prepareMissingDownload()
         } label: {
           HStack(spacing: 5) {
             Image(systemName: "arrow.down.circle.fill")
               .font(.system(size: 12, weight: .semibold))
-            Text("Descargar todo")
+            Text("Descargar faltantes")
               .font(.system(size: 12, weight: .semibold))
           }
           .padding(.horizontal, 12)
@@ -318,13 +328,21 @@ struct SongsView: View {
         Text("¿Eliminar \"\(song.title)\" permanentemente del servidor?")
       }
     }
-    .alert("Descargar todo", isPresented: $showDownloadAllConfirm) {
-      Button("Descargar (\(filteredSongs.count))") {
-        downloadAllFiltered()
+    .alert("Descargar faltantes", isPresented: $showDownloadAllConfirm) {
+      if missingSongsCount > 0 {
+        Button("Descargar (\(missingSongsCount))") {
+          downloadMissingFiltered()
+        }
       }
-      Button("Cancelar", role: .cancel) {}
+      Button(missingSongsCount > 0 ? "Cancelar" : "OK", role: .cancel) {}
     } message: {
-      Text("Se agregarán \(filteredSongs.count) canciones a la cola de descargas.")
+      if missingSongsCount == 0 {
+        Text("Todas las \(filteredSongs.count) canciones ya están descargadas en tu iPhone.")
+      } else if alreadyDownloadedCount > 0 {
+        Text("Ya tienes \(alreadyDownloadedCount) descargadas. Se bajarán solo las \(missingSongsCount) faltantes.")
+      } else {
+        Text("Se agregarán \(missingSongsCount) canciones a la cola de descargas.")
+      }
     }
   }
 }
