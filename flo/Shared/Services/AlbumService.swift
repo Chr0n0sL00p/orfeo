@@ -1021,7 +1021,7 @@ extension AlbumService {
       seenMediaIds.insert(mediaId)
       let ext = localUrl.pathExtension
       let resolvedSuffix = ext.isEmpty ? (entity.suffix ?? "mp3") : ext
-      let songItem = Song(
+      var songItem = Song(
         id: entity.id ?? mediaId,
         title: entity.title ?? "Sin título",
         albumId: entity.albumId ?? "",
@@ -1034,9 +1034,9 @@ extension AlbumService {
         suffix: resolvedSuffix,
         duration: entity.duration,
         mediaFileId: mediaId,
-        fileUrl: localUrl.path,
         explicitStatus: ExplicitStatus(from: entity.explicitStatus)
       )
+      songItem.fileUrl = localUrl.path
       result.append(songItem)
     }
     return result.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
