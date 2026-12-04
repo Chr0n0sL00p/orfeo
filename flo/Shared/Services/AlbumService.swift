@@ -1019,24 +1019,25 @@ extension AlbumService {
       let storedPath = entity.fileURL ?? ""
       guard let localUrl = resolveLocalDownloadedFileURL(storedPath: storedPath) else { continue }
       seenMediaIds.insert(mediaId)
-      result.append(
-        Song(
-          id: entity.id ?? mediaId,
-          title: entity.title ?? "Sin título",
-          albumId: entity.albumId ?? "",
-          albumName: entity.albumName ?? "",
-          artist: entity.artistName ?? "Artista desconocido",
-          trackNumber: Int(entity.trackNumber),
-          discNumber: Int(entity.discNumber),
-          bitRate: Int(entity.bitRate),
-          sampleRate: Int(entity.sampleRate),
-          suffix: localUrl.pathExtension.isEmpty ? (entity.suffix ?? "mp3") : localUrl.pathExtension,
-          duration: entity.duration,
-          mediaFileId: mediaId,
-          fileUrl: localUrl.path,
-          explicitStatus: ExplicitStatus(from: entity.explicitStatus)
-        )
+      let ext = localUrl.pathExtension
+      let resolvedSuffix = ext.isEmpty ? (entity.suffix ?? "mp3") : ext
+      let songItem = Song(
+        id: entity.id ?? mediaId,
+        title: entity.title ?? "Sin título",
+        albumId: entity.albumId ?? "",
+        albumName: entity.albumName ?? "",
+        artist: entity.artistName ?? "Artista desconocido",
+        trackNumber: Int(entity.trackNumber),
+        discNumber: Int(entity.discNumber),
+        bitRate: Int(entity.bitRate),
+        sampleRate: Int(entity.sampleRate),
+        suffix: resolvedSuffix,
+        duration: entity.duration,
+        mediaFileId: mediaId,
+        fileUrl: localUrl.path,
+        explicitStatus: ExplicitStatus(from: entity.explicitStatus)
       )
+      result.append(songItem)
     }
     return result.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
   }
