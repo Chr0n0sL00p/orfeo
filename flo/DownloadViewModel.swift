@@ -98,6 +98,7 @@ class DownloadViewModel: ObservableObject {
     let songId = isFromPlaylist ? song.mediaFileId : song.id
 
     guard !downloadItems.contains(where: { $0.id == songId }) else { return }
+    guard !AlbumService.shared.isSongDownloaded(mediaFileId: songId) else { return }
 
     let albumId = isFromPlaylist ? album.id : song.albumId
 

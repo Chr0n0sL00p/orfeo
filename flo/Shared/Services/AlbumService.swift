@@ -1007,6 +1007,19 @@ extension AlbumService {
 
 
 extension AlbumService {
+  func isSongDownloaded(mediaFileId: String) -> Bool {
+    guard !mediaFileId.isEmpty else { return false }
+    let records = CoreDataManager.shared.getRecordByKey(
+      entity: SongEntity.self, key: \SongEntity.mediaFileId, value: mediaFileId
+    )
+    for entity in records where entity.status == "Downloaded" {
+      if let path = entity.fileURL, resolveLocalDownloadedFileURL(storedPath: path) != nil {
+        return true
+      }
+    }
+    return false
+  }
+
   func getAllDownloadedSongs() -> [Song] {
     let records = CoreDataManager.shared.getRecordByKey(
       entity: SongEntity.self, key: \SongEntity.status, value: "Downloaded"
