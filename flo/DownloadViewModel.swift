@@ -216,6 +216,7 @@ class DownloadViewModel: ObservableObject {
                   isFromPlaylist: item.isPlaylist,
                   playlistIndex: item.playlistIndex
                 )
+                CoverArtCacheManager.shared.cacheIfNeeded(albumId: item.albumId)
                 self?.updateItemStatus(itemId: item.id, status: DownloadStatus.completed)
                 self?.currentDownloads.remove(item.id)
                 self?.processQueue()

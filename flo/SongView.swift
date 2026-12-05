@@ -140,6 +140,7 @@ struct SongView: View {
         .padding(.vertical, 8)
         .contentShape(Rectangle())
         .onTapGesture {
+          UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
           playerViewModel.playBySong(
             idx: idx, item: viewModel.album, isFromLocal: viewModel.isDownloaded)
         }

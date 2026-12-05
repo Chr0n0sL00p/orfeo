@@ -52,19 +52,27 @@ struct CachedSongsView: View {
 
         ForEach(Array(songs.enumerated()), id: \.element.id) { idx, song in
           HStack(spacing: 10) {
-            LazyImage(url: URL(string: viewModel.getAlbumCoverArt(id: song.albumId))) { state in
-              if let image = state.image {
-                image
+            let coverPath = viewModel.getAlbumCoverArt(
+              id: song.albumId, artistName: song.artist, albumName: song.albumName)
+            Group {
+              if let localImg = UIImage(contentsOfFile: coverPath) {
+                Image(uiImage: localImg)
                   .resizable()
                   .aspectRatio(contentMode: .fill)
-                  .frame(width: 44, height: 44)
-                  .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
               } else {
-                Color("PlayerColor")
-                  .frame(width: 44, height: 44)
-                  .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                LazyImage(url: URL(string: coverPath)) { state in
+                  if let image = state.image {
+                    image
+                      .resizable()
+                      .aspectRatio(contentMode: .fill)
+                  } else {
+                    Color("PlayerColor")
+                  }
+                }
               }
             }
+            .frame(width: 44, height: 44)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
 
             VStack(alignment: .leading, spacing: 2) {
               HStack(alignment: .center, spacing: 5) {
@@ -94,6 +102,7 @@ struct CachedSongsView: View {
           .padding(.vertical, 5)
           .contentShape(Rectangle())
           .onTapGesture {
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
             let collection = SongCollection(id: "local-songs-\(title)", name: title, songs: songs)
             playerViewModel.playBySong(idx: idx, item: collection, isFromLocal: true)
           }

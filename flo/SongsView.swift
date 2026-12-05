@@ -116,19 +116,28 @@ struct SongsView: View {
   private func songRow(for song: Song, accent: Color, surface: Color) -> some View {
     let isCurrent = playerViewModel.nowPlaying.id == song.id
     HStack(spacing: 10) {
-      LazyImage(url: URL(string: viewModel.getAlbumCoverArt(id: song.albumId))) { state in
-        if let image = state.image {
-          image
+      let coverPath = viewModel.getAlbumCoverArt(
+        id: song.albumId, artistName: song.artist, albumName: song.albumName)
+      Group {
+        if let localImg = UIImage(contentsOfFile: coverPath) {
+          Image(uiImage: localImg)
             .resizable()
             .aspectRatio(contentMode: .fill)
-            .frame(width: 44, height: 44)
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         } else {
-          RoundedRectangle(cornerRadius: 8, style: .continuous)
-            .fill(surface)
-            .frame(width: 44, height: 44)
+          LazyImage(url: URL(string: coverPath)) { state in
+            if let image = state.image {
+              image
+                .resizable()
+                .aspectRatio(contentMode: .fill)
+            } else {
+              RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(surface)
+            }
+          }
         }
       }
+      .frame(width: 44, height: 44)
+      .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
 
       VStack(alignment: .leading, spacing: 2) {
         HStack(alignment: .center, spacing: 5) {
@@ -186,6 +195,7 @@ struct SongsView: View {
     .padding(.horizontal, 6)
     .contentShape(Rectangle())
     .onTapGesture {
+      UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
       guard let selectedSongIdx = viewModel.songs.firstIndex(where: { $0.id == song.id }) else {
         return
       }
