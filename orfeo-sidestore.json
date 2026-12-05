@@ -1,0 +1,27 @@
+{
+  "name": "Orfeo",
+  "identifier": "cl.abraham.orfeo.source",
+  "subtitle": "Reproductor Hi-Fi Navidrome",
+  "apps": [
+    {
+      "name": "Orfeo",
+      "bundleIdentifier": "cl.abraham.orfeo",
+      "developerName": "Abraham Grundt",
+      "subtitle": "Cliente musical Hi-Fi para Navidrome",
+      "localizedDescription": "Reproductor nativo iOS para Navidrome con letras LRCLIB, descargas offline 320 kbps y modo aleatorio persistente.",
+      "tintColor": "#D4AF37",
+      "category": "music",
+      "versions": [
+        {
+          "version": "2.6.26",
+          "buildVersion": "26",
+          "date": "2026-12-05T16:39:03Z",
+          "localizedDescription": "Build automatico #26",
+          "downloadURL": "https://github.com/Chr0n0sL00p/orfeo/releases/download/latest/Orfeo.ipa",
+          "size": 20038167,
+          "minOSVersion": "16.0"
+        }
+      ]
+    }
+  ]
+}
