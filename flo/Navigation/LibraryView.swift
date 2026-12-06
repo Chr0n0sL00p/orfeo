@@ -263,7 +263,7 @@ struct LibraryView: View {
           NavigationLink {
             LikedSongsView()
               .environmentObject(viewModel)
-              .environmentObject(playerViewModel)
+              .environmentObject(downloadViewModel)
           } label: {
             HStack {
               Image(systemName: "heart.fill")
@@ -895,10 +895,10 @@ struct LibraryView: View {
 
   private var v2LikedSongsSection: some View {
     VStack(alignment: .leading, spacing: 14) {
-      v2SectionHeader(title: "Liked Songs", subtitle: "Yeah, not this again", hasMore: viewModel.starredSongs.count > 16, destination:
+      v2SectionHeader(title: "Liked Songs", subtitle: "Tus favoritas", hasMore: viewModel.starredSongs.count > 16, destination:
         LikedSongsView()
           .environmentObject(viewModel)
-          .environmentObject(playerViewModel)
+          .environmentObject(downloadViewModel)
       )
       ScrollView(.horizontal, showsIndicators: false) {
         HStack(alignment: .top, spacing: 16) {

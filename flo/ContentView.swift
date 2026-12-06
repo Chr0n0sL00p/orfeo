@@ -679,7 +679,7 @@ struct ContentView: View {
               NavigationStack {
                 LikedSongsView()
                   .environmentObject(albumViewModel)
-                  .environmentObject(playerViewModel)
+                  .environmentObject(downloadViewModel)
               }
             )
           }
@@ -965,7 +965,7 @@ struct ContentView: View {
 
         tabKeyboardShortcuts
 
-        // Full-screen PlayerView — iPhone/non-pad only. Pad path never renders it (fixes bottom-visibility + resize crash).
+        // Full-screen PlayerView — iPhone/non-pad only.
         if !isPadSidebar, playerPresence.hasNowPlaying {
           PlayerView(
             isExpanded: $isPlayerExpanded,
@@ -979,7 +979,7 @@ struct ContentView: View {
           .allowsHitTesting(isPlayerExpanded)
           .accessibilityHidden(!isPlayerExpanded)
           .offset(y: isPlayerExpanded ? 0 : offScreenY + safeBottom + 40)
-          .animation(.spring(duration: 0.2), value: isPlayerExpanded)
+          .animation(.spring(response: 0.34, dampingFraction: 0.88), value: isPlayerExpanded)
         }
 
         if !isPadSidebar {
@@ -1004,32 +1004,30 @@ struct ContentView: View {
                 #endif
               }()
 
-              FloatingPlayerView(viewModel: playerViewModel)
-                .frame(maxWidth: playerWidth ?? .infinity)
-                .padding(.bottom, playerBottomPadding)
-                .opacity(playerPresence.hasNowPlaying ? 1 : 0)
-                .offset(
-                  x: {
-                    let x = playerCenterOffsetX + self.floatingPlayerOffsetX
-                    return x.isFinite ? x : 0
-                  }(),
-                  y: isPlayerExpanded ? offScreenY : 0
-                )
-                .animation(.spring(duration: 0.2), value: isPlayerExpanded)
-                .onTapGesture {
+              FloatingPlayerView(viewModel: playerViewModel) {
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.88)) {
                   self.isPlayerExpanded = true
                 }
-                .modifier(
-                  SwipeToCloseModifier(
-                    enabled: allowSwipeToClose, offsetX: $floatingPlayerOffsetX,
-                    isSwipping: $isSwipping, threshold: swipeThreshold
-                  ) {
-                    playerViewModel.destroyPlayerAndQueue()
-                  }
-                )
+              }
+              .frame(maxWidth: playerWidth ?? .infinity)
+              .padding(.bottom, playerBottomPadding)
+              .opacity(playerPresence.hasNowPlaying ? 1 : 0)
+              .offset(
+                x: playerCenterOffsetX.isFinite ? playerCenterOffsetX : 0,
+                y: isPlayerExpanded ? offScreenY : 0
+              )
+              .animation(.spring(response: 0.34, dampingFraction: 0.88), value: isPlayerExpanded)
             }
           }
         }
+
+        VStack {
+          Spacer()
+          OrfeoToastOverlay()
+            .padding(.bottom, isPlayerExpanded ? 34 : (playerPresence.hasNowPlaying ? 128 : 66))
+        }
+        .zIndex(50)
+        .allowsHitTesting(false)
       }
 #if targetEnvironment(macCatalyst)
       // macOS: aggressively trim the big empty strip above content.
@@ -1323,15 +1321,67 @@ struct ContentView: View {
   }
 }
 
-private struct LibrarySearchTabView: View {
+private enum SearchFilterScope: String, CaseIterable, Identifiable {
+  case all = "Todo"
+  case songs = "Canciones"
+  case albums = "Álbumes"
+  case artists = "Artistas"
+  case playlists = "Playlists"
+  case radios = "Radios"
+
+  var id: String { rawValue }
+}
+
+private enum RecentSearchesStorage {
+  private static let key = "orfeoRecentSearchQueries"
+
+  static func load() -> [String] {
+    UserDefaults.standard.stringArray(forKey: key) ?? []
+  }
+
+  static func save(_ query: String) -> [String] {
+    let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard trimmed.count >= 2 else { return load() }
+    var current = load().filter { $0.caseInsensitiveCompare(trimmed) != .orderedSame }
+    current.insert(trimmed, at: 0)
+    if current.count > 10 {
+      current = Array(current.prefix(10))
+    }
+    UserDefaults.standard.set(current, forKey: key)
+    return current
+  }
+
+  static func remove(_ query: String) -> [String] {
+    let updated = load().filter { $0 != query }
+    UserDefaults.standard.set(updated, forKey: key)
+    return updated
+  }
+
+  static func clear() -> [String] {
+    UserDefaults.standard.removeObject(forKey: key)
+    return []
+  }
+}
+
+struct LibrarySearchTabView: View {
+  var wrapInNavigationStack: Bool = true
+
   @EnvironmentObject var albumViewModel: AlbumViewModel
   @EnvironmentObject var downloadViewModel: DownloadViewModel
   @EnvironmentObject var authViewModel: AuthViewModel
   private let playerViewModel = PlayerViewModel.shared
   @StateObject private var radiosViewModel = RadiosViewModel()
+  @AppStorage(UserDefaultsKeys.orfeoAccentPreset) private var accentPreset = "gold"
+  @AppStorage(UserDefaultsKeys.orfeoBackgroundStyle) private var backgroundStyle = "obsidian"
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
   @State private var searchText = ""
-  @State private var cachedSongs: [Song] = []
+  @State private var debouncedQuery = ""
+  @State private var debounceTask: Task<Void, Never>?
+  @State private var selectedScope: SearchFilterScope = .all
+  @State private var recentQueries: [String] = RecentSearchesStorage.load()
+
+  @State private var offlineSongs: [Song] = []
   @State private var genres: [Genre] = []
   @State private var isLoadingGenres = false
   @State private var selectedGenre: Genre?
@@ -1351,99 +1401,124 @@ private struct LibrarySearchTabView: View {
 
   private func tintColor(for key: String) -> Color {
     let hue = Double(UInt(bitPattern: key.hashValue) % 360) / 360.0
-    return Color(hue: hue, saturation: 0.22, brightness: 0.94)
+    return Color(hue: hue, saturation: 0.28, brightness: 0.88)
   }
 
-  private func placeholderArtwork(key: String, systemImage: String = "music.note") -> some View {
-    ZStack {
-      RoundedRectangle(cornerRadius: 8, style: .continuous).fill(tintColor(for: key).opacity(0.85))
-      RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.gray.opacity(0.08))
-      Image(systemName: systemImage).foregroundColor(.accent.opacity(0.7)).font(.system(size: 22))
+  private func scheduleQueryUpdate(_ newText: String) {
+    debounceTask?.cancel()
+    let trimmed = newText.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed.isEmpty {
+      debouncedQuery = ""
+      selectedScope = .all
+      return
+    }
+    debounceTask = Task { @MainActor in
+      try? await Task.sleep(nanoseconds: 120_000_000)
+      guard !Task.isCancelled else { return }
+      debouncedQuery = trimmed
     }
   }
 
-  private func artistCircle(_ artist: Artist) -> some View {
-    let size: CGFloat = 72
-    let url = artist.mediumImageURL ?? artist.smallImageURL ?? artist.largeImageURL ?? ""
-    let has = !artist.id.isEmpty || !url.isEmpty
-    return Group {
-      if has {
-        LazyImage(url: URL(string: albumViewModel.getArtistCoverArt(id: artist.id, imageURL: url))) { state in
-          if let img = state.image { img.resizable().scaledToFill().frame(width: size, height: size).clipShape(Circle()) }
-          else if state.error != nil { ZStack { Circle().fill(tintColor(for: artist.id.isEmpty ? artist.name : artist.id)); Image(systemName: "music.mic").foregroundColor(.white.opacity(0.9)) }.frame(width: size, height: size) }
-          else { ZStack { Circle().fill(Color.gray.opacity(0.12)); ProgressView().scaleEffect(0.7) }.frame(width: size, height: size) }
+  private func recordQueryInHistory() {
+    let trimmed = debouncedQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard trimmed.count >= 2 else { return }
+    recentQueries = RecentSearchesStorage.save(trimmed)
+  }
+
+  private func songRowCard(_ song: Song, accent: Color, onTap: @escaping () -> Void) -> some View {
+    let coverPath = albumViewModel.getAlbumCoverArt(
+      id: song.albumId, artistName: song.artist, albumName: song.albumName)
+    return HStack(spacing: 12) {
+      OrfeoArtworkView(pathOrUrl: coverPath, size: 46, cornerRadius: 8)
+      VStack(alignment: .leading, spacing: 2) {
+        HStack(spacing: 5) {
+          Text(song.title)
+            .customFont(.subheadline)
+            .fontWeight(.semibold)
+            .foregroundColor(Color(red: 0.96, green: 0.94, blue: 0.89))
+            .lineLimit(1)
+          if song.isExplicit {
+            ExplicitBadge(size: .compact)
+          }
         }
-      } else {
-        ZStack { Circle().fill(tintColor(for: artist.name)); Image(systemName: "music.mic").foregroundColor(.white.opacity(0.9)) }.frame(width: size, height: size)
+        Text("\(song.artist) · \(song.albumName)")
+          .customFont(.caption1)
+          .foregroundColor(.secondary)
+          .lineLimit(1)
       }
+      Spacer(minLength: 6)
+      Text(timeString(for: song.duration))
+        .customFont(.caption2)
+        .monospacedDigit()
+        .foregroundColor(.secondary)
     }
-  }
-
-  private func songCoverTiny(_ song: Song) -> some View {
-    let key = song.albumId.isEmpty ? song.id : song.albumId
-    let mediaId = song.mediaFileId.isEmpty ? song.id : song.mediaFileId
-    let cover = AlbumService.shared.getAlbumCover(artistName: song.artist, albumName: song.albumName, albumId: song.albumId, trackId: mediaId)
-    let remote = mediaId.isEmpty ? albumViewModel.getAlbumCoverArt(id: song.albumId) : "\(UserDefaultsManager.serverBaseURL)\(API.SubsonicEndpoint.coverArt)\(AuthService.shared.getCreds(key: "subsonicToken"))&id=mf-\(mediaId)&size=300"
-    return Group {
-      if let img = UIImage(contentsOfFile: cover) { Image(uiImage: img).resizable().scaledToFill().frame(width: 44, height: 44).clipShape(RoundedRectangle(cornerRadius: 6)) }
-      else {
-        LazyImage(url: URL(string: remote)) { state in
-          if let i = state.image { i.resizable().scaledToFill().frame(width: 44, height: 44).clipShape(RoundedRectangle(cornerRadius: 6)) }
-          else if state.error != nil { placeholderArtwork(key: key).frame(width: 44, height: 44).clipShape(RoundedRectangle(cornerRadius: 6)) }
-          else { RoundedRectangle(cornerRadius: 6).fill(Color.gray.opacity(0.12)).frame(width: 44, height: 44).overlay { if state.isLoading { ProgressView().scaleEffect(0.6) } } }
-        }
+    .padding(.horizontal, 16)
+    .padding(.vertical, 6)
+    .contentShape(Rectangle())
+    .spotifySwipeActions(
+      onQueue: {
+        recordQueryInHistory()
+        playerViewModel.playNext(song: song, contextName: "Búsqueda", isFromLocal: !isLoggedIn)
+        OrfeoToastCenter.shared.show("Siguiente: \(song.title)", icon: "text.badge.plus")
+      },
+      onSecondary: !isLoggedIn ? nil : {
+        AlbumService.shared.starSong(songId: song.id) { _ in }
+        OrfeoHaptics.success()
+        OrfeoToastCenter.shared.show("Favorita: \(song.title)", icon: "heart.fill")
       }
+    )
+    .onTapGesture {
+      UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+      OrfeoHaptics.light()
+      recordQueryInHistory()
+      onTap()
     }
-  }
-
-  private func songCard(_ song: Song, onTap: @escaping () -> Void) -> some View {
-    Button(action: onTap) {
-      HStack(spacing: 10) {
-        songCoverTiny(song)
-        VStack(alignment: .leading, spacing: 3) {
-          Text(song.title).customFont(.caption1).fontWeight(.bold).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-          HStack(spacing: 3) {
-            Text(song.artist).customFont(.caption2).foregroundColor(.gray).lineLimit(1)
-            Text("•").font(.system(size: 8)).foregroundColor(.gray.opacity(0.5))
-            Text(timeString(for: song.duration)).font(.system(size: 10)).foregroundColor(.gray.opacity(0.65))
-          }.frame(maxWidth: .infinity, alignment: .leading)
-        }
-      }.frame(width: 240, alignment: .leading).contentShape(Rectangle())
-    }.buttonStyle(.plain)
+    .contextMenu {
+      QueueMenuButtons(
+        player: playerViewModel, song: song, contextName: "Búsqueda",
+        isFromLocal: !isLoggedIn)
+    }
   }
 
   private func albumCard(_ album: Album) -> some View {
-    let key = album.id.isEmpty ? album.name : album.id
-    return VStack(alignment: .leading, spacing: 6) {
-      Group {
-        if let img = UIImage(contentsOfFile: albumViewModel.getAlbumCoverArt(id: album.id, albumCover: album.albumCover)) {
-          Image(uiImage: img).resizable().scaledToFill().frame(width: 120, height: 120).clipShape(RoundedRectangle(cornerRadius: 8))
-        } else {
-          LazyImage(url: URL(string: albumViewModel.getAlbumCoverArt(id: album.id, albumCover: album.albumCover))) { state in
-            if let i = state.image { i.resizable().scaledToFill().frame(width: 120, height: 120).clipShape(RoundedRectangle(cornerRadius: 8)) }
-            else if state.error != nil { placeholderArtwork(key: key).frame(width: 120, height: 120).clipShape(RoundedRectangle(cornerRadius: 8)) }
-            else { RoundedRectangle(cornerRadius: 8).fill(Color.gray.opacity(0.12)).frame(width: 120, height: 120).overlay { if state.isLoading { ProgressView().scaleEffect(0.7) } } }
-          }
-        }
-      }
-      Text(album.name).customFont(.caption1).fontWeight(.bold).foregroundColor(.primary).lineLimit(1).frame(width: 120, alignment: .leading)
-      Text(album.albumArtist.isEmpty ? album.artist : album.albumArtist).customFont(.caption2).foregroundColor(.gray).lineLimit(1).frame(width: 120, alignment: .leading)
+    VStack(alignment: .leading, spacing: 6) {
+      OrfeoArtworkView(
+        pathOrUrl: albumViewModel.getAlbumCoverArt(id: album.id, albumCover: album.albumCover),
+        size: 126,
+        cornerRadius: 10
+      )
+      Text(album.name)
+        .customFont(.caption1)
+        .fontWeight(.bold)
+        .foregroundColor(Color(red: 0.96, green: 0.94, blue: 0.89))
+        .lineLimit(1)
+        .frame(width: 126, alignment: .leading)
+      Text(album.albumArtist.isEmpty ? album.artist : album.albumArtist)
+        .customFont(.caption2)
+        .foregroundColor(.secondary)
+        .lineLimit(1)
+        .frame(width: 126, alignment: .leading)
     }
   }
 
-  private func sectionHeader(title: String, subtitle: String? = nil) -> some View {
-    VStack(alignment: .leading, spacing: 2) {
-      Text(title).customFont(.title3).fontWeight(.bold)
-      if let s = subtitle { Text(s).customFont(.caption1).foregroundColor(.gray) }
-    }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal)
+  private func sectionHeader(title: String) -> some View {
+    Text(title)
+      .customFont(.headline)
+      .fontWeight(.bold)
+      .foregroundColor(Color(red: 0.96, green: 0.94, blue: 0.89))
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(.horizontal, 16)
   }
 
   private func genreCell(_ genre: Genre) -> some View {
     ZStack(alignment: .bottomLeading) {
       RoundedRectangle(cornerRadius: 12, style: .continuous)
         .fill(tintColor(for: genre.name))
-      LinearGradient(colors: [Color.black.opacity(0.58), Color.black.opacity(0.0)], startPoint: .bottom, endPoint: .top)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+      LinearGradient(
+        colors: [Color.black.opacity(0.62), Color.black.opacity(0.05)],
+        startPoint: .bottom, endPoint: .top
+      )
+      .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
       Text(genre.name)
         .font(.custom("Plus Jakarta Sans", size: 17).weight(.bold))
         .foregroundColor(.white)
@@ -1453,64 +1528,50 @@ private struct LibrarySearchTabView: View {
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .bottomLeading)
     }
-    .frame(maxWidth: .infinity, minHeight: 110)
+    .frame(maxWidth: .infinity, minHeight: 104)
     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 1))
   }
 
-  private func chunked(_ songs: [Song], size: Int = 4) -> [[Song]] {
-    stride(from: 0, to: songs.count, by: size).map { Array(songs[$0..<min($0+size, songs.count)]) }
-  }
-
   private var filteredAlbums: [Album] {
-    guard !searchText.isEmpty else { return [] }
+    guard !debouncedQuery.isEmpty else { return [] }
     let source = isLoggedIn ? albumViewModel.albums : albumViewModel.downloadedAlbums
-    return source.filter { $0.name.localizedCaseInsensitiveContains(searchText) || $0.artist.localizedCaseInsensitiveContains(searchText) }
+    return source.filter {
+      $0.name.localizedCaseInsensitiveContains(debouncedQuery)
+        || $0.artist.localizedCaseInsensitiveContains(debouncedQuery)
+        || $0.albumArtist.localizedCaseInsensitiveContains(debouncedQuery)
+    }
   }
 
   private var filteredArtists: [Artist] {
-    guard isLoggedIn, !searchText.isEmpty else { return [] }
-    return albumViewModel.artists.filter { $0.name.localizedCaseInsensitiveContains(searchText) }
+    guard isLoggedIn, !debouncedQuery.isEmpty else { return [] }
+    return albumViewModel.artists.filter {
+      $0.name.localizedCaseInsensitiveContains(debouncedQuery)
+    }
   }
 
   private var filteredSongs: [Song] {
-    guard !searchText.isEmpty else { return [] }
-    if isLoggedIn {
-      return albumViewModel.songs.filter { $0.title.localizedCaseInsensitiveContains(searchText) || $0.artist.localizedCaseInsensitiveContains(searchText) }
-    } else {
-      let downloaded = albumViewModel.downloadedAlbums.flatMap { AlbumService.shared.getSongsByAlbumId(albumId: $0.id) }
-      let combined = Array(Set(cachedSongs + downloaded))
-      return combined.filter { $0.title.localizedCaseInsensitiveContains(searchText) || $0.artist.localizedCaseInsensitiveContains(searchText) }
+    guard !debouncedQuery.isEmpty else { return [] }
+    let source = isLoggedIn ? albumViewModel.songs : offlineSongs
+    return source.filter {
+      $0.title.localizedCaseInsensitiveContains(debouncedQuery)
+        || $0.artist.localizedCaseInsensitiveContains(debouncedQuery)
+        || $0.albumName.localizedCaseInsensitiveContains(debouncedQuery)
     }
   }
 
   private var filteredPlaylists: [Playlist] {
-    guard isLoggedIn, !searchText.isEmpty else { return [] }
-    return albumViewModel.playlists.filter { $0.name.localizedCaseInsensitiveContains(searchText) }
+    guard isLoggedIn, !debouncedQuery.isEmpty else { return [] }
+    return albumViewModel.playlists.filter {
+      $0.name.localizedCaseInsensitiveContains(debouncedQuery)
+    }
   }
 
   private var filteredRadios: [Radio] {
-    guard isLoggedIn, !searchText.isEmpty else { return [] }
-    return radiosViewModel.radios.filter { $0.name.localizedCaseInsensitiveContains(searchText) }
-  }
-
-  private var filteredLiked: [Song] {
-    guard isLoggedIn, !searchText.isEmpty else { return [] }
-    return albumViewModel.starredSongs.filter { $0.title.localizedCaseInsensitiveContains(searchText) || $0.artist.localizedCaseInsensitiveContains(searchText) }
-  }
-
-  private var filteredRecentPlayed: [Album] {
-    guard isLoggedIn, !searchText.isEmpty else { return [] }
-    return albumViewModel.recentlyPlayedAlbums.filter { $0.name.localizedCaseInsensitiveContains(searchText) }
-  }
-
-  private var filteredRecentAdded: [Album] {
-    guard isLoggedIn, !searchText.isEmpty else { return [] }
-    return albumViewModel.recentlyAddedAlbums.filter { $0.name.localizedCaseInsensitiveContains(searchText) }
-  }
-
-  private var hasResults: Bool {
-    !filteredAlbums.isEmpty || !filteredArtists.isEmpty || !filteredSongs.isEmpty || !filteredPlaylists.isEmpty || !filteredRadios.isEmpty || !filteredLiked.isEmpty || !filteredRecentPlayed.isEmpty || !filteredRecentAdded.isEmpty
+    guard isLoggedIn, !debouncedQuery.isEmpty else { return [] }
+    return radiosViewModel.radios.filter {
+      $0.name.localizedCaseInsensitiveContains(debouncedQuery)
+    }
   }
 
   private func fetchGenres() {
@@ -1542,228 +1603,460 @@ private struct LibrarySearchTabView: View {
     }
   }
 
-  private func fetchGenreAlbums(_ genre: Genre) {
-    selectedGenre = genre
-    isLoadingGenreAlbums = true
-    genreAlbums = []
-    AlbumService.shared.getAlbumsByGenre(genre: genre.name) { result in
-      DispatchQueue.main.async {
-        isLoadingGenreAlbums = false
-        switch result {
-        case .success(let albums): genreAlbums = albums
-        case .failure: genreAlbums = []
+  @ViewBuilder
+  private func topResultHeroCard(
+    songs: [Song],
+    albums: [Album],
+    artists: [Artist],
+    accent: Color,
+    surface: Color
+  ) -> some View {
+    if let topArtist = artists.first,
+      topArtist.name.localizedCaseInsensitiveContains(debouncedQuery),
+      topArtist.name.caseInsensitiveCompare(debouncedQuery) == .orderedSame || songs.isEmpty
+    {
+      let artistImg = topArtist.mediumImageURL ?? topArtist.smallImageURL ?? topArtist.largeImageURL ?? ""
+      let cover = albumViewModel.getArtistCoverArt(id: topArtist.id, imageURL: artistImg)
+      NavigationLink {
+        ArtistDetailView(artist: topArtist)
+          .environmentObject(albumViewModel)
+          .environmentObject(downloadViewModel)
+      } label: {
+        HStack(spacing: 14) {
+          OrfeoArtworkView(pathOrUrl: cover, size: 74, cornerRadius: 37, placeholderIcon: "music.mic")
+          VStack(alignment: .leading, spacing: 4) {
+            Text("RESULTADO PRINCIPAL")
+              .font(.system(size: 10, weight: .bold))
+              .tracking(0.8)
+              .foregroundColor(accent)
+            Text(topArtist.name)
+              .font(.title3.weight(.bold))
+              .foregroundColor(Color(red: 0.96, green: 0.94, blue: 0.89))
+              .lineLimit(1)
+            Text("Artista")
+              .font(.caption.weight(.medium))
+              .foregroundColor(.secondary)
+          }
+          Spacer()
+          Image(systemName: "chevron.right")
+            .foregroundColor(.secondary)
+        }
+        .padding(14)
+        .background(surface)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(accent.opacity(0.24), lineWidth: 0.9))
+      }
+      .buttonStyle(.plain)
+      .padding(.horizontal, 16)
+    } else if let topSong = songs.first {
+      let cover = albumViewModel.getAlbumCoverArt(
+        id: topSong.albumId, artistName: topSong.artist, albumName: topSong.albumName)
+      HStack(spacing: 14) {
+        OrfeoArtworkView(pathOrUrl: cover, size: 74, cornerRadius: 10)
+        VStack(alignment: .leading, spacing: 4) {
+          Text("RESULTADO PRINCIPAL")
+            .font(.system(size: 10, weight: .bold))
+            .tracking(0.8)
+            .foregroundColor(accent)
+          Text(topSong.title)
+            .font(.title3.weight(.bold))
+            .foregroundColor(Color(red: 0.96, green: 0.94, blue: 0.89))
+            .lineLimit(1)
+          Text("Canción · \(topSong.artist)")
+            .font(.caption.weight(.medium))
+            .foregroundColor(.secondary)
+            .lineLimit(1)
+        }
+        Spacer()
+        Button {
+          OrfeoHaptics.light()
+          recordQueryInHistory()
+          var pl = Playlist(name: "Búsqueda")
+          pl.songs = songs
+          playerViewModel.playBySong(idx: 0, item: pl, isFromLocal: !isLoggedIn)
+        } label: {
+          Image(systemName: "play.fill")
+            .font(.system(size: 18, weight: .bold))
+            .foregroundColor(.black)
+            .frame(width: 44, height: 44)
+            .background(accent)
+            .clipShape(Circle())
+        }
+        .buttonStyle(.plain)
+      }
+      .padding(14)
+      .background(surface)
+      .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+      .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(accent.opacity(0.24), lineWidth: 0.9))
+      .padding(.horizontal, 16)
+    } else if let topAlbum = albums.first {
+      let cover = albumViewModel.getAlbumCoverArt(id: topAlbum.id, albumCover: topAlbum.albumCover)
+      NavigationLink {
+        AlbumView(viewModel: albumViewModel)
+          .environmentObject(downloadViewModel)
+          .onAppear { albumViewModel.setActiveAlbum(album: topAlbum) }
+      } label: {
+        HStack(spacing: 14) {
+          OrfeoArtworkView(pathOrUrl: cover, size: 74, cornerRadius: 10)
+          VStack(alignment: .leading, spacing: 4) {
+            Text("RESULTADO PRINCIPAL")
+              .font(.system(size: 10, weight: .bold))
+              .tracking(0.8)
+              .foregroundColor(accent)
+            Text(topAlbum.name)
+              .font(.title3.weight(.bold))
+              .foregroundColor(Color(red: 0.96, green: 0.94, blue: 0.89))
+              .lineLimit(1)
+            Text("Álbum · \(topAlbum.artist)")
+              .font(.caption.weight(.medium))
+              .foregroundColor(.secondary)
+              .lineLimit(1)
+          }
+          Spacer()
+          Image(systemName: "chevron.right")
+            .foregroundColor(.secondary)
+        }
+        .padding(14)
+        .background(surface)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(accent.opacity(0.24), lineWidth: 0.9))
+      }
+      .buttonStyle(.plain)
+      .padding(.horizontal, 16)
+    }
+  }
+
+  @ViewBuilder
+  private var searchContentView: some View {
+    let accent = OrfeoTheme.accentColor(for: accentPreset)
+    let surface = OrfeoTheme.surfaceColor(for: backgroundStyle)
+
+    let songs = filteredSongs
+    let albums = filteredAlbums
+    let artists = filteredArtists
+    let playlists = filteredPlaylists
+    let radios = filteredRadios
+    let anyMatch = !songs.isEmpty || !albums.isEmpty || !artists.isEmpty || !playlists.isEmpty || !radios.isEmpty
+
+    ScrollView {
+      if debouncedQuery.isEmpty {
+        VStack(alignment: .leading, spacing: 18) {
+          if !recentQueries.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+              HStack {
+                Text("Búsquedas recientes")
+                  .customFont(.headline)
+                  .fontWeight(.bold)
+                Spacer()
+                Button("Limpiar") {
+                  OrfeoHaptics.light()
+                  recentQueries = RecentSearchesStorage.clear()
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundColor(accent)
+              }
+              .padding(.horizontal, 16)
+
+              ForEach(recentQueries, id: \.self) { q in
+                HStack(spacing: 12) {
+                  Image(systemName: "clock.arrow.circlepath")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundColor(.secondary)
+                  Text(q)
+                    .font(.subheadline)
+                    .foregroundColor(Color(red: 0.96, green: 0.94, blue: 0.89))
+                    .lineLimit(1)
+                  Spacer()
+                  Button {
+                    recentQueries = RecentSearchesStorage.remove(q)
+                  } label: {
+                    Image(systemName: "xmark")
+                      .font(.system(size: 12, weight: .semibold))
+                      .foregroundColor(.secondary)
+                      .frame(width: 28, height: 28)
+                  }
+                  .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                  OrfeoHaptics.light()
+                  searchText = q
+                  debouncedQuery = q
+                }
+              }
+            }
+          }
+
+          if isLoadingGenres {
+            ProgressView().frame(maxWidth: .infinity).padding(.top, 24)
+          } else if !genres.isEmpty {
+            Text("Explorar géneros")
+              .customFont(.headline)
+              .fontWeight(.bold)
+              .padding(.horizontal, 16)
+
+            LazyVGrid(columns: columns, spacing: 10) {
+              ForEach(genres) { genre in
+                NavigationLink(value: genre) {
+                  genreCell(genre)
+                }
+                .buttonStyle(.plain)
+              }
+            }
+            .padding(.horizontal)
+          }
+        }
+        .padding(.top, 10)
+        .playerBottomPadding(active: 95, inactive: 16)
+      } else {
+        VStack(alignment: .leading, spacing: 16) {
+          // Spotify Filter Scope Chips
+          ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+              ForEach(SearchFilterScope.allCases) { scope in
+                let isSelected = selectedScope == scope
+                Button {
+                  OrfeoHaptics.selection()
+                  withAnimation(.easeInOut(duration: 0.16)) {
+                    selectedScope = scope
+                  }
+                } label: {
+                  Text(scope.rawValue)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(isSelected ? .black : Color(red: 0.92, green: 0.90, blue: 0.85))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 7)
+                    .background(isSelected ? accent : surface)
+                    .clipShape(Capsule())
+                    .overlay(
+                      Capsule().stroke(isSelected ? accent : Color.white.opacity(0.1), lineWidth: 0.8)
+                    )
+                }
+                .buttonStyle(.plain)
+              }
+            }
+            .padding(.horizontal, 16)
+          }
+
+          if !anyMatch {
+            VStack(spacing: 12) {
+              Image(systemName: "magnifyingglass")
+                .font(.largeTitle)
+                .foregroundColor(.secondary)
+              Text("Sin resultados para \"\(debouncedQuery)\"")
+                .customFont(.headline)
+                .foregroundColor(.secondary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 48)
+          } else {
+            if selectedScope == .all {
+              topResultHeroCard(
+                songs: songs, albums: albums, artists: artists, accent: accent, surface: surface
+              )
+            }
+
+            if (selectedScope == .all || selectedScope == .songs) && !songs.isEmpty {
+              VStack(alignment: .leading, spacing: 8) {
+                sectionHeader(title: "Canciones")
+                let visibleSongs = selectedScope == .songs ? songs : Array(songs.prefix(5))
+                LazyVStack(spacing: 2) {
+                  ForEach(Array(visibleSongs.enumerated()), id: \.element.id) { idx, song in
+                    songRowCard(song, accent: accent) {
+                      var pl = Playlist(name: "Búsqueda")
+                      pl.songs = songs
+                      playerViewModel.playBySong(idx: idx, item: pl, isFromLocal: !isLoggedIn)
+                    }
+                  }
+                }
+              }
+            }
+
+            if (selectedScope == .all || selectedScope == .albums) && !albums.isEmpty {
+              VStack(alignment: .leading, spacing: 10) {
+                sectionHeader(title: "Álbumes")
+                if selectedScope == .albums {
+                  LazyVGrid(columns: columns, spacing: 12) {
+                    ForEach(albums) { album in
+                      NavigationLink {
+                        AlbumView(viewModel: albumViewModel)
+                          .environmentObject(downloadViewModel)
+                          .onAppear { albumViewModel.setActiveAlbum(album: album) }
+                      } label: {
+                        AlbumsView(viewModel: albumViewModel, album: album)
+                      }
+                      .buttonStyle(.plain)
+                    }
+                  }
+                  .padding(.horizontal, 8)
+                } else {
+                  ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: 12) {
+                      ForEach(albums.prefix(10)) { album in
+                        NavigationLink {
+                          AlbumView(viewModel: albumViewModel)
+                            .environmentObject(downloadViewModel)
+                            .onAppear { albumViewModel.setActiveAlbum(album: album) }
+                        } label: { albumCard(album) }
+                        .buttonStyle(.plain)
+                      }
+                    }
+                    .padding(.horizontal, 16)
+                  }
+                }
+              }
+            }
+
+            if (selectedScope == .all || selectedScope == .artists) && !artists.isEmpty {
+              VStack(alignment: .leading, spacing: 10) {
+                sectionHeader(title: "Artistas")
+                ScrollView(.horizontal, showsIndicators: false) {
+                  LazyHStack(spacing: 14) {
+                    ForEach(selectedScope == .artists ? artists : Array(artists.prefix(8))) { artist in
+                      let artistImg = artist.mediumImageURL ?? artist.smallImageURL ?? artist.largeImageURL ?? ""
+                      let cover = albumViewModel.getArtistCoverArt(id: artist.id, imageURL: artistImg)
+                      NavigationLink {
+                        ArtistDetailView(artist: artist)
+                          .environmentObject(albumViewModel)
+                          .environmentObject(downloadViewModel)
+                      } label: {
+                        VStack(spacing: 6) {
+                          OrfeoArtworkView(
+                            pathOrUrl: cover, size: 78, cornerRadius: 39, placeholderIcon: "music.mic"
+                          )
+                          Text(artist.name)
+                            .customFont(.caption1)
+                            .fontWeight(.bold)
+                            .foregroundColor(Color(red: 0.96, green: 0.94, blue: 0.89))
+                            .lineLimit(1)
+                            .frame(width: 78)
+                        }
+                      }
+                      .buttonStyle(.plain)
+                    }
+                  }
+                  .padding(.horizontal, 16)
+                }
+              }
+            }
+
+            if (selectedScope == .all || selectedScope == .playlists) && !playlists.isEmpty {
+              VStack(alignment: .leading, spacing: 10) {
+                sectionHeader(title: "Playlists")
+                ScrollView(.horizontal, showsIndicators: false) {
+                  LazyHStack(spacing: 12) {
+                    ForEach(selectedScope == .playlists ? playlists : Array(playlists.prefix(8))) { playlist in
+                      NavigationLink {
+                        PlaylistDetailView()
+                          .environmentObject(albumViewModel)
+                          .environmentObject(downloadViewModel)
+                          .onAppear { albumViewModel.setActivePlaylist(playlist: playlist) }
+                      } label: {
+                        VStack(alignment: .leading, spacing: 6) {
+                          OrfeoArtworkView(
+                            pathOrUrl: albumViewModel.getPlaylistCoverArt(
+                              id: playlist.id, coverArtId: playlist.coverArtId, playlistName: playlist.name
+                            ),
+                            size: 126,
+                            cornerRadius: 10,
+                            placeholderIcon: "music.note.list"
+                          )
+                          Text(playlist.name)
+                            .customFont(.caption1)
+                            .fontWeight(.bold)
+                            .foregroundColor(Color(red: 0.96, green: 0.94, blue: 0.89))
+                            .lineLimit(1)
+                            .frame(width: 126, alignment: .leading)
+                          Text(playlist.ownerName)
+                            .customFont(.caption2)
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                            .frame(width: 126, alignment: .leading)
+                        }
+                      }
+                      .buttonStyle(.plain)
+                    }
+                  }
+                  .padding(.horizontal, 16)
+                }
+              }
+            }
+
+            if (selectedScope == .all || selectedScope == .radios) && !radios.isEmpty {
+              VStack(alignment: .leading, spacing: 10) {
+                sectionHeader(title: "Radios")
+                ScrollView(.horizontal, showsIndicators: false) {
+                  LazyHStack(spacing: 12) {
+                    ForEach(selectedScope == .radios ? radios : Array(radios.prefix(6)), id: \.id) { radio in
+                      VStack(spacing: 6) {
+                        ZStack {
+                          RoundedRectangle(cornerRadius: 10, style: .continuous).fill(surface)
+                          Image(systemName: "dot.radiowaves.left.and.right")
+                            .font(.system(size: 26))
+                            .foregroundColor(accent)
+                        }
+                        .frame(width: 104, height: 104)
+                        Text(radio.name)
+                          .customFont(.caption1)
+                          .lineLimit(1)
+                          .frame(width: 104)
+                      }
+                      .onTapGesture {
+                        OrfeoHaptics.light()
+                        playerViewModel.playRadioItem(radio: radio)
+                      }
+                    }
+                  }
+                  .padding(.horizontal, 16)
+                }
+              }
+            }
+          }
+        }
+        .padding(.top, 10)
+        .playerBottomPadding(active: 95, inactive: 16)
+      }
+    }
+    .background(OrfeoTheme.backgroundColor(for: backgroundStyle).ignoresSafeArea())
+    .catalystAwareSearch(text: $searchText, prompt: "Canciones, álbumes, artistas...")
+    .catalystAwareNavigationTitle("Buscar")
+    .navigationDestination(for: Genre.self) { genre in
+      GenreAlbumsView(genre: genre)
+        .environmentObject(albumViewModel)
+        .environmentObject(downloadViewModel)
+    }
+    .onAppear {
+      if albumViewModel.artists.isEmpty { albumViewModel.getArtists() }
+      if albumViewModel.songs.isEmpty { albumViewModel.fetchAllSongs() }
+      if albumViewModel.playlists.isEmpty { albumViewModel.getPlaylists() }
+      if albumViewModel.recentlyPlayedAlbums.isEmpty { albumViewModel.fetchRecentlyPlayedAlbums() }
+      if albumViewModel.recentlyAddedAlbums.isEmpty { albumViewModel.fetchRecentlyAddedAlbums() }
+      if radiosViewModel.radios.isEmpty { radiosViewModel.fetchAllRadios() }
+      if albumViewModel.downloadedAlbums.isEmpty { albumViewModel.fetchDownloadedAlbums() }
+      let cached = StreamCacheManager.shared.getCachedSongs()
+      let downloaded = AlbumService.shared.getAllDownloadedSongs()
+      offlineSongs = Array(Set(cached + downloaded))
+      fetchGenres()
+      if ProcessInfo.processInfo.arguments.contains("-UITestPushGenre") {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+          path.append(Genre(name: "Rock"))
         }
       }
+    }
+    .onChange(of: searchText) { newText in
+      scheduleQueryUpdate(newText)
     }
   }
 
   var body: some View {
-    NavigationStack(path: $path) {
-      ScrollView {
-        if searchText.isEmpty {
-            if isLoadingGenres {
-              ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
-            } else if genres.isEmpty {
-              Color.clear.frame(height: 1).padding(.top, 40)
-            } else {
-              LazyVGrid(columns: columns, spacing: 10) {
-                ForEach(genres) { genre in
-                  NavigationLink(value: genre) {
-                    genreCell(genre)
-                  }.buttonStyle(.plain)
-                }
-              }.padding(.horizontal).padding(.top, 10).playerBottomPadding(active: 90, inactive: 12)
-            }
-        } else if !hasResults {
-          Group {
-            if #available(iOS 17.0, *) {
-              ContentUnavailableView.search(text: searchText)
-            } else {
-              VStack(spacing: 12) {
-                Image(systemName: "magnifyingglass").font(.largeTitle).foregroundColor(.secondary)
-                Text("No results for \"\(searchText)\"").customFont(.headline)
-              }
-            }
-          }.padding(.top, 40)
-        } else {
-          VStack(alignment: .leading, spacing: 24) {
-            if !filteredAlbums.isEmpty {
-              VStack(alignment: .leading, spacing: 14) {
-                sectionHeader(title: "Albums")
-                ScrollView(.horizontal, showsIndicators: false) {
-                  HStack(spacing: 12) {
-                    ForEach(filteredAlbums.prefix(10)) { album in
-                      NavigationLink {
-                        AlbumView(viewModel: albumViewModel).environmentObject(downloadViewModel).onAppear { albumViewModel.setActiveAlbum(album: album) }
-                      } label: { albumCard(album) }.buttonStyle(.plain)
-                    }
-                  }.padding(.horizontal)
-                }
-              }
-            }
-            if !filteredRecentPlayed.isEmpty {
-              VStack(alignment: .leading, spacing: 14) {
-                sectionHeader(title: "Recently Played")
-                ScrollView(.horizontal, showsIndicators: false) {
-                  HStack(spacing: 12) {
-                    ForEach(filteredRecentPlayed.prefix(10)) { album in
-                      NavigationLink {
-                        AlbumView(viewModel: albumViewModel).environmentObject(downloadViewModel).onAppear { albumViewModel.setActiveAlbum(album: album) }
-                      } label: { albumCard(album) }.buttonStyle(.plain)
-                    }
-                  }.padding(.horizontal)
-                }
-              }
-            }
-            if !filteredRecentAdded.isEmpty {
-              VStack(alignment: .leading, spacing: 14) {
-                sectionHeader(title: "Recently Added")
-                ScrollView(.horizontal, showsIndicators: false) {
-                  HStack(spacing: 12) {
-                    ForEach(filteredRecentAdded.prefix(10)) { album in
-                      NavigationLink {
-                        AlbumView(viewModel: albumViewModel).environmentObject(downloadViewModel).onAppear { albumViewModel.setActiveAlbum(album: album) }
-                      } label: { albumCard(album) }.buttonStyle(.plain)
-                    }
-                  }.padding(.horizontal)
-                }
-              }
-            }
-            if !filteredArtists.isEmpty {
-              VStack(alignment: .leading, spacing: 14) {
-                sectionHeader(title: "Artists")
-                ScrollView(.horizontal, showsIndicators: false) {
-                  HStack(spacing: 12) {
-                    ForEach(filteredArtists.prefix(5)) { artist in
-                      NavigationLink {
-                        ArtistDetailView(artist: artist).environmentObject(albumViewModel).environmentObject(playerViewModel).environmentObject(downloadViewModel)
-                      } label: {
-                        VStack(spacing: 6) {
-                          artistCircle(artist)
-                          Text(artist.name).customFont(.caption1).fontWeight(.bold).lineLimit(1).frame(width: 72)
-                        }
-                      }.buttonStyle(.plain)
-                    }
-                  }.padding(.horizontal)
-                }
-              }
-            }
-            if !filteredLiked.isEmpty {
-              VStack(alignment: .leading, spacing: 14) {
-                sectionHeader(title: "Liked Songs")
-                ScrollView(.horizontal, showsIndicators: false) {
-                  HStack(alignment: .top, spacing: 16) {
-                    ForEach(Array(chunked(Array(filteredLiked.prefix(16))).enumerated()), id: \.offset) { _, chunk in
-                      VStack(spacing: 12) {
-                        ForEach(chunk, id: \.id) { song in
-                          songCard(song) {
-                            if let idx = filteredLiked.firstIndex(where: { $0.id == song.id }) {
-                              let c = SongCollection(id: "starred-songs", name: "Liked Songs", songs: filteredLiked)
-                              playerViewModel.playBySong(idx: idx, item: c, isFromLocal: false)
-                            }
-                          }
-                        }
-                      }
-                    }
-                  }.padding(.horizontal)
-                }
-              }
-            }
-            if !filteredPlaylists.isEmpty {
-              VStack(alignment: .leading, spacing: 14) {
-                sectionHeader(title: "Playlists")
-                ScrollView(.horizontal, showsIndicators: false) {
-                  HStack(spacing: 12) {
-                    ForEach(filteredPlaylists.prefix(5)) { playlist in
-                      NavigationLink {
-                        PlaylistDetailView().environmentObject(albumViewModel).environmentObject(playerViewModel).environmentObject(downloadViewModel).onAppear { albumViewModel.setActivePlaylist(playlist: playlist) }
-                      } label: {
-                        VStack(alignment: .leading, spacing: 6) {
-                          if let img = UIImage(contentsOfFile: albumViewModel.getPlaylistCoverArt(id: playlist.id, coverArtId: playlist.coverArtId)) {
-                            Image(uiImage: img).resizable().scaledToFill().frame(width: 120, height: 120).clipShape(RoundedRectangle(cornerRadius: 8))
-                          } else {
-                            LazyImage(url: URL(string: albumViewModel.getPlaylistCoverArt(id: playlist.id, coverArtId: playlist.coverArtId))) { state in
-                              if let i = state.image { i.resizable().scaledToFill().frame(width: 120, height: 120).clipShape(RoundedRectangle(cornerRadius: 8)) }
-                              else if state.error != nil { placeholderArtwork(key: playlist.id, systemImage: "music.note.list").frame(width: 120, height: 120).clipShape(RoundedRectangle(cornerRadius: 8)) }
-                              else { RoundedRectangle(cornerRadius: 8).fill(Color.gray.opacity(0.12)).frame(width: 120, height: 120) }
-                            }
-                          }
-                          Text(playlist.name).customFont(.caption1).fontWeight(.bold).lineLimit(1).frame(width: 120, alignment: .leading)
-                          Text(playlist.ownerName).customFont(.caption2).foregroundColor(.gray).lineLimit(1).frame(width: 120, alignment: .leading)
-                        }
-                      }.buttonStyle(.plain)
-                    }
-                  }.padding(.horizontal)
-                }
-              }
-            }
-            if !filteredSongs.isEmpty {
-              VStack(alignment: .leading, spacing: 14) {
-                sectionHeader(title: "Songs")
-                ScrollView(.horizontal, showsIndicators: false) {
-                  HStack(alignment: .top, spacing: 16) {
-                    ForEach(Array(chunked(Array(filteredSongs.prefix(16))).enumerated()), id: \.offset) { _, chunk in
-                      VStack(spacing: 12) {
-                        ForEach(chunk, id: \.id) { song in
-                          songCard(song) {
-                            if let idx = filteredSongs.firstIndex(where: { $0.id == song.id }) {
-                              var pl = Playlist(name: "Search Results")
-                              pl.songs = filteredSongs
-                              playerViewModel.playBySong(idx: idx, item: pl, isFromLocal: !isLoggedIn)
-                            }
-                          }
-                        }
-                      }
-                    }
-                  }.padding(.horizontal)
-                }
-              }
-            }
-            if !filteredRadios.isEmpty {
-              VStack(alignment: .leading, spacing: 14) {
-                sectionHeader(title: "Radios")
-                ScrollView(.horizontal, showsIndicators: false) {
-                  HStack(spacing: 12) {
-                    ForEach(filteredRadios.prefix(5), id: \.id) { radio in
-                      VStack(spacing: 6) {
-                        placeholderArtwork(key: radio.id, systemImage: "radio").frame(width: 100, height: 100).clipShape(RoundedRectangle(cornerRadius: 8))
-                        Text(radio.name).customFont(.caption1).lineLimit(1).frame(width: 100)
-                      }.onTapGesture { playerViewModel.playRadioItem(radio: radio) }
-                    }
-                  }.padding(.horizontal)
-                }
-              }
-            }
-          }.padding(.top, 10).playerBottomPadding(active: 90, inactive: 12)
-        }
+    if wrapInNavigationStack {
+      NavigationStack(path: $path) {
+        searchContentView
       }
-      .catalystAwareSearch(text: $searchText, prompt: "Search Library")
-      .catalystAwareNavigationTitle("Search")
-      .navigationDestination(for: Genre.self) { genre in
-        GenreAlbumsView(genre: genre)
-          .environmentObject(albumViewModel)
-          .environmentObject(playerViewModel)
-          .environmentObject(downloadViewModel)
-      }
-      .onAppear {
-        albumViewModel.getArtists()
-        albumViewModel.fetchAllSongs()
-        albumViewModel.getPlaylists()
-        albumViewModel.fetchRecentlyPlayedAlbums()
-        albumViewModel.fetchRecentlyAddedAlbums()
-        radiosViewModel.fetchAllRadios()
-        albumViewModel.fetchDownloadedAlbums()
-        cachedSongs = StreamCacheManager.shared.getCachedSongs()
-        fetchGenres()
-        if ProcessInfo.processInfo.arguments.contains("-UITestPushGenre") {
-          DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-            path.append(Genre(name: "Rock"))
-          }
-        }
-      }
-      .onChange(of: searchText) { _ in
-        if searchText.isEmpty { selectedGenre = nil; genreAlbums = [] }
-      }
+    } else {
+      searchContentView
     }
   }
 }

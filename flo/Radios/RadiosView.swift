@@ -8,7 +8,7 @@ import NukeUI
 import SwiftUI
 
 struct RadiosView: View {
-  @EnvironmentObject private var playerViewModel: PlayerViewModel
+  private let playerViewModel = PlayerViewModel.shared
 
   @StateObject var viewModel = RadiosViewModel()
   @State private var searchRadio = ""
@@ -65,7 +65,7 @@ struct RadiosView: View {
           }
         }
         .padding(.top, 10)
-        .padding(.bottom, playerContentBottomPadding(viewModel: playerViewModel, iPhoneActive: 100, iPhoneInactive: 12))
+        .playerBottomPadding(active: 100, inactive: 12)
       }
     }
     .catalystAwareNavigationTitle("Radios")

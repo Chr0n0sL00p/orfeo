@@ -48,14 +48,38 @@ extension Shape {
   }
 }
 
-// MARK: - Compact (iPhone) — byte-identical behavior, do not modify
+// MARK: - Compact (iPhone) — Spotify-grade gestures, zero 1s re-renders
+
+private struct MiniPlayerProgressBar: View {
+  @ObservedObject var tracker: PlaybackProgressTracker
+  var accent: Color
+
+  var body: some View {
+    GeometryReader { geo in
+      let safeWidth = (geo.size.width.isFinite && geo.size.width > 0) ? geo.size.width : 0
+      let clamped = tracker.progress.isFinite ? min(max(tracker.progress, 0), 1) : 0
+      ZStack(alignment: .leading) {
+        Rectangle()
+          .fill(Color.white.opacity(0.08))
+        Rectangle()
+          .fill(accent)
+          .frame(width: safeWidth * CGFloat(clamped))
+      }
+    }
+    .frame(height: 2.5)
+  }
+}
 
 struct FloatingPlayerView: View {
   @ObservedObject var viewModel: PlayerViewModel
+  var onExpand: (() -> Void)? = nil
   @AppStorage(UserDefaultsKeys.orfeoAccentPreset) private var accentPreset = "gold"
   @AppStorage(UserDefaultsKeys.orfeoBackgroundStyle) private var backgroundStyle = "obsidian"
   @AppStorage(UserDefaultsKeys.orfeoMiniPlayerNextBtn) private var showNextButton = true
   @AppStorage(UserDefaultsKeys.orfeoMiniPlayerProgress) private var showProgressBar = true
+
+  @State private var trackSwipeOffset: CGFloat = 0
+  @State private var didFireSwipeHaptic: Bool = false
 
   var body: some View {
     let accent = OrfeoTheme.accentColor(for: accentPreset)
@@ -63,72 +87,115 @@ struct FloatingPlayerView: View {
 
     VStack(spacing: 0) {
       if showProgressBar {
-        GeometryReader { geo in
-          ZStack(alignment: .leading) {
-            Rectangle()
-              .fill(Color.white.opacity(0.08))
-            Rectangle()
-              .fill(accent)
-              .frame(width: max(0, min(geo.size.width, geo.size.width * CGFloat(viewModel.progress))))
-          }
-        }
-        .frame(height: 2.5)
+        MiniPlayerProgressBar(tracker: viewModel.progressTracker, accent: accent)
       }
 
       HStack(spacing: 11) {
-        Group {
-          if let image = UIImage(contentsOfFile: viewModel.getAlbumCoverArt()) {
-            Image(uiImage: image)
-              .resizable()
-              .aspectRatio(contentMode: .fill)
-          } else {
-            LazyImage(url: URL(string: viewModel.getAlbumCoverArt())) { state in
-              if state.isLoading {
-                Color.white.opacity(0.08)
-              } else if let image = state.image {
-                image.resizable().aspectRatio(contentMode: .fill)
-              } else {
-                Image(systemName: "music.note")
-                  .font(.system(size: 16, weight: .medium))
-                  .foregroundColor(accent.opacity(0.75))
-                  .frame(maxWidth: .infinity, maxHeight: .infinity)
-                  .background(Color.white.opacity(0.06))
+        HStack(spacing: 11) {
+          OrfeoArtworkView(
+            pathOrUrl: viewModel.getAlbumCoverArt(),
+            size: 42,
+            cornerRadius: 9,
+            highPriority: true
+          )
+          .shadow(color: .black.opacity(0.45), radius: 4, x: 0, y: 2)
+
+          VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .center, spacing: 6) {
+              Text(viewModel.nowPlaying.songName ?? "")
+                .foregroundColor(Color(red: 0.96, green: 0.94, blue: 0.89))
+                .customFont(.callout)
+                .fontWeight(.semibold)
+                .lineLimit(1)
+
+              if ExplicitStatus(from: viewModel.nowPlaying.explicitStatus).isExplicit {
+                ExplicitBadge(size: .compact)
               }
             }
-          }
-        }
-        .frame(width: 42, height: 42)
-        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-        .shadow(color: .black.opacity(0.45), radius: 4, x: 0, y: 2)
 
-        VStack(alignment: .leading, spacing: 2) {
-          HStack(alignment: .center, spacing: 6) {
-            Text(viewModel.nowPlaying.songName ?? "")
-              .foregroundColor(Color(red: 0.96, green: 0.94, blue: 0.89))
-              .customFont(.callout)
-              .fontWeight(.semibold)
-              .lineLimit(1)
+            HStack(spacing: 5) {
+              if let outputName = viewModel.externalOutputName, !outputName.isEmpty {
+                Image(systemName: "airplayaudio")
+                  .font(.system(size: 10, weight: .semibold))
+                  .foregroundColor(accent)
+              }
 
-            if ExplicitStatus(from: viewModel.nowPlaying.explicitStatus).isExplicit {
-              ExplicitBadge(size: .compact)
+              Text(viewModel.nowPlaying.artistName ?? "")
+                .foregroundColor(Color(red: 0.58, green: 0.55, blue: 0.50))
+                .customFont(.caption1)
+                .lineLimit(1)
             }
           }
 
-          Text(viewModel.nowPlaying.artistName ?? "")
-            .foregroundColor(Color(red: 0.58, green: 0.55, blue: 0.50))
-            .customFont(.caption1)
-            .lineLimit(1)
+          Spacer(minLength: 4)
         }
+        .offset(x: trackSwipeOffset)
+        .contentShape(Rectangle())
+        .onTapGesture {
+          OrfeoHaptics.light()
+          onExpand?()
+        }
+        .gesture(
+          DragGesture(minimumDistance: 14)
+            .onChanged { gesture in
+              let dx = gesture.translation.width
+              let dy = gesture.translation.height
+              if abs(dx) > abs(dy) * 1.25 {
+                let damped = min(max(dx * 0.55, -72), 72)
+                trackSwipeOffset = damped
+                if abs(damped) >= 40 && !didFireSwipeHaptic {
+                  didFireSwipeHaptic = true
+                  OrfeoHaptics.light()
+                } else if abs(damped) < 35 && didFireSwipeHaptic {
+                  didFireSwipeHaptic = false
+                }
+              }
+            }
+            .onEnded { gesture in
+              let dx = gesture.translation.width
+              let dy = gesture.translation.height
+              let currentOffset = trackSwipeOffset
+              didFireSwipeHaptic = false
+              withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
+                trackSwipeOffset = 0
+              }
+              if dy < -26 && abs(dy) > abs(dx) {
+                OrfeoHaptics.light()
+                onExpand?()
+                return
+              }
+              if abs(dx) > abs(dy) * 1.25 && abs(currentOffset) >= 38 {
+                if dx < 0 {
+                  viewModel.nextSong()
+                } else {
+                  viewModel.prevSong()
+                }
+              }
+            }
+        )
 
-        Spacer(minLength: 6)
+        HStack(spacing: 14) {
+          if !viewModel.isLiveRadio {
+            Button {
+              OrfeoHaptics.selection()
+              viewModel.toggleStar()
+            } label: {
+              Image(systemName: viewModel.isStarred ? "heart.fill" : "heart")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundColor(viewModel.isStarred ? accent : Color(red: 0.72, green: 0.69, blue: 0.63))
+                .scaleEffect(viewModel.isStarred ? 1.08 : 1.0)
+                .animation(.spring(response: 0.25, dampingFraction: 0.6), value: viewModel.isStarred)
+            }
+            .buttonStyle(.plain)
+          }
 
-        HStack(spacing: 16) {
           if viewModel.isMediaLoading {
             ProgressView()
               .progressViewStyle(CircularProgressViewStyle(tint: accent))
               .scaleEffect(0.75)
           } else {
             Button {
+              OrfeoHaptics.light()
               viewModel.isPlaying ? viewModel.pause() : viewModel.play()
             } label: {
               Image(systemName: viewModel.isPlaying ? "pause.fill" : "play.fill")
@@ -141,6 +208,7 @@ struct FloatingPlayerView: View {
 
           if showNextButton {
             Button {
+              OrfeoHaptics.light()
               viewModel.nextSong()
             } label: {
               Image(systemName: "forward.fill")
@@ -150,7 +218,7 @@ struct FloatingPlayerView: View {
             .buttonStyle(.plain)
           }
         }
-        .padding(.trailing, 4)
+        .padding(.trailing, 2)
       }
       .padding(.horizontal, 12)
       .padding(.vertical, 9)
@@ -310,7 +378,7 @@ struct PadFloatingPlayerView: View {
       cancelCenterHoverDismiss()
       cancelVolumeDismiss()
     }
-    .onChange(of: viewModel.isSeeking) { seeking in
+    .onChange(of: viewModel.progressTracker.isSeeking) { seeking in
       if seeking {
         cancelCenterHoverDismiss()
       } else if isCenterHovering {
@@ -407,23 +475,12 @@ struct PadFloatingPlayerView: View {
       // Base content + small bar (visible when not hovering)
       VStack(alignment: .leading, spacing: 6) {
         HStack(spacing: 10) {
-          Group {
-            if let image = UIImage(contentsOfFile: viewModel.getAlbumCoverArt()) {
-              Image(uiImage: image).resizable().aspectRatio(contentMode: .fill)
-            } else {
-              LazyImage(url: URL(string: viewModel.getAlbumCoverArt())) { state in
-                if let image = state.image {
-                  image.resizable().aspectRatio(contentMode: .fill)
-                } else if state.isLoading {
-                  Color.gray.opacity(0.25)
-                } else {
-                  Image("placeholder").resizable().scaledToFit().padding(6)
-                }
-              }
-            }
-          }
-          .frame(width: 48, height: 48)
-          .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+          OrfeoArtworkView(
+            pathOrUrl: viewModel.getAlbumCoverArt(),
+            size: 48,
+            cornerRadius: 8,
+            highPriority: true
+          )
           .shadow(color: .black.opacity(0.12), radius: 2, x: 0, y: 1)
 
           VStack(alignment: .leading, spacing: 2) {
@@ -461,15 +518,7 @@ struct PadFloatingPlayerView: View {
         VStack(spacing: 6) {
           PadProgressBar(viewModel: viewModel, height: 6, thumbVisible: true, useIsSeeking: true)
             .frame(height: 16)
-          HStack {
-            Text(viewModel.currentTimeString)
-              .customFont(.caption2)
-              .foregroundColor(.secondary)
-            Spacer()
-            Text(viewModel.totalTimeString)
-              .customFont(.caption2)
-              .foregroundColor(.secondary)
-          }
+          PadProgressTimeRow(tracker: viewModel.progressTracker)
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 6)
@@ -679,18 +728,43 @@ struct PadFloatingPlayerView: View {
 
 // MARK: - Reusable seek/volume bars (finite-safe, guarded like PlayerCustomSlider)
 
+private struct PadProgressTimeRow: View {
+  @ObservedObject var tracker: PlaybackProgressTracker
+
+  var body: some View {
+    HStack {
+      Text(tracker.currentTimeString)
+        .customFont(.caption2)
+        .foregroundColor(.secondary)
+      Spacer()
+      Text(tracker.totalTimeString)
+        .customFont(.caption2)
+        .foregroundColor(.secondary)
+    }
+  }
+}
+
 private struct PadProgressBar: View {
   @ObservedObject var viewModel: PlayerViewModel
+  @ObservedObject private var tracker: PlaybackProgressTracker
   var height: CGFloat
   var thumbVisible: Bool
   var useIsSeeking: Bool
 
   @State private var tempProgress: Double = 0
 
+  init(viewModel: PlayerViewModel, height: CGFloat, thumbVisible: Bool, useIsSeeking: Bool) {
+    self.viewModel = viewModel
+    self._tracker = ObservedObject(wrappedValue: viewModel.progressTracker)
+    self.height = height
+    self.thumbVisible = thumbVisible
+    self.useIsSeeking = useIsSeeking
+  }
+
   var body: some View {
     GeometryReader { geo in
       let safeWidth: CGFloat = (geo.size.width.isFinite && geo.size.width > 0) ? geo.size.width : 0
-      let progress: Double = viewModel.isSeeking && useIsSeeking ? tempProgress : viewModel.progress
+      let progress: Double = tracker.isSeeking && useIsSeeking ? tempProgress : tracker.progress
       let clamped: Double = min(max(progress, 0), 1)
       let normalized: CGFloat = {
         guard clamped.isFinite else { return 0 }
@@ -705,7 +779,7 @@ private struct PadProgressBar: View {
           .fill(Color.accentColor)
           .frame(width: normalized * safeWidth, height: height)
 
-        if thumbVisible || viewModel.isSeeking {
+        if thumbVisible || tracker.isSeeking {
           Circle()
             .fill(Color.accentColor)
             .frame(width: 12, height: 12)
@@ -717,7 +791,7 @@ private struct PadProgressBar: View {
             .fill(Color.accentColor)
             .frame(width: 7, height: 7)
             .offset(x: normalized * safeWidth - 3.5)
-            .opacity(viewModel.isLiveRadio ? 0 : (viewModel.isSeeking ? 0 : 0.95))
+            .opacity(viewModel.isLiveRadio ? 0 : (tracker.isSeeking ? 0 : 0.95))
         }
       }
       .contentShape(Rectangle())

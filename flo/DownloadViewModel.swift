@@ -37,17 +37,49 @@ struct DownloadTrackCount: Identifiable {
 }
 
 class DownloadViewModel: ObservableObject {
-  @Published internal(set) var downloadItems: [DownloadItem] = []
+  @Published internal(set) var downloadItems: [DownloadItem] = [] {
+    didSet { rebuildDownloadCaches() }
+  }
   @Published internal(set) var currentDownloads: Set<String> = []
   @Published var downloadedTrackCount: [DownloadTrackCount] = []
 
   @Published var downloadWatcher: Bool = true
 
   private var activeDownloads: [String: DownloadRequest] = [:]
+  private var itemsBySongId: [String: DownloadItem] = [:]
+  private var downloadingAlbumNames: Set<String> = []
+  private var remainingItemsCount: Int = 0
+  private var lastProgressEmitTime: [String: Date] = [:]
+  private var lastProgressEmitValue: [String: Double] = [:]
+
+  private func rebuildDownloadCaches() {
+    var byId: [String: DownloadItem] = [:]
+    var activeAlbums = Set<String>()
+    var hasAnyDownloading = false
+    var completed = 0
+    for item in downloadItems {
+      byId[item.id] = item
+      if item.status == .downloading {
+        hasAnyDownloading = true
+      }
+      if item.status == .completed {
+        completed += 1
+      }
+      if !item.album.isEmpty {
+        activeAlbums.insert(item.album)
+      }
+    }
+    itemsBySongId = byId
+    downloadingAlbumNames = hasAnyDownloading ? activeAlbums : []
+    remainingItemsCount = downloadItems.count - completed
+  }
+
+  func downloadItem(for songId: String) -> DownloadItem? {
+    itemsBySongId[songId]
+  }
 
   func isDownloading(_ albumName: String) -> Bool {
-    return downloadItems.filter({ $0.status == .downloading }).count > 0
-      && downloadItems.filter({ $0.album == albumName }).count > 0
+    return downloadingAlbumNames.contains(albumName)
   }
 
   func isDownloaded(_ albumName: String) -> Bool {
@@ -59,7 +91,7 @@ class DownloadViewModel: ObservableObject {
   }
 
   func getRemainingDownloadItems() -> Int {
-    return downloadItems.count - downloadItems.filter({ $0.status == .completed }).count
+    return remainingItemsCount
   }
 
   func addItem(_ album: Album, forceAll: Bool = false, isFromPlaylist: Bool = false) {
@@ -117,7 +149,7 @@ class DownloadViewModel: ObservableObject {
     var added = false
     for song in songs {
       let songId = song.id
-      guard !songId.isEmpty, !existingIds.contains(songId) else { continue }
+      guard !songId.isEmpty, !existingIds.contains(songId), !alreadyDownloaded.contains(songId) else { continue }
       existingIds.insert(songId)
       let albumName = song.albumName.isEmpty ? "Canciones" : song.albumName
       let queue = DownloadItem(
@@ -171,20 +203,32 @@ class DownloadViewModel: ObservableObject {
 
     currentDownloads.insert(item.id)
 
-    let progressUpdate: (Double) -> Void = { progress in
-      self.updateItemProgress(itemId: item.id, progress: progress)
+    let progressUpdate: (Double) -> Void = { [weak self] progress in
+      guard let self else { return }
+      let now = Date()
+      let lastTime = self.lastProgressEmitTime[item.id] ?? .distantPast
+      let lastVal = self.lastProgressEmitValue[item.id] ?? -10
+      guard progress >= 100.0 || now.timeIntervalSince(lastTime) >= 0.16 || abs(progress - lastVal) >= 2.0 else {
+        return
+      }
+      self.lastProgressEmitTime[item.id] = now
+      self.lastProgressEmitValue[item.id] = progress
 
-      if let index = self.downloadedTrackCount.firstIndex(where: {
-        $0.name == item.album
-      }) {
-        let totalTracks = self.downloadedTrackCount[index].total
+      DispatchQueue.main.async {
+        self.updateItemProgress(itemId: item.id, progress: progress)
 
-        if totalTracks == 1 {
-          self.downloadedTrackCount[index].elapsed = progress / 100
-        } else {
-          if progress >= 100.0 && !hasPassedThreshold {
-            hasPassedThreshold = true
-            self.downloadedTrackCount[index].elapsed += 1.0 / Double(totalTracks)
+        if let index = self.downloadedTrackCount.firstIndex(where: {
+          $0.name == item.album
+        }) {
+          let totalTracks = self.downloadedTrackCount[index].total
+
+          if totalTracks == 1 {
+            self.downloadedTrackCount[index].elapsed = progress / 100
+          } else {
+            if progress >= 100.0 && !hasPassedThreshold {
+              hasPassedThreshold = true
+              self.downloadedTrackCount[index].elapsed += 1.0 / Double(totalTracks)
+            }
           }
         }
       }

@@ -9,9 +9,9 @@ import SwiftUI
 
 struct PlaylistView: View {
   @EnvironmentObject private var viewModel: AlbumViewModel
-  @EnvironmentObject private var playerViewModel: PlayerViewModel
   @EnvironmentObject private var downloadViewModel: DownloadViewModel
   @EnvironmentObject private var pins: PinnedStore
+  private let playerViewModel = PlayerViewModel.shared
 
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
@@ -64,9 +64,7 @@ struct PlaylistView: View {
         }
       }
       .padding(.top, 10)
-      .padding(
-        .bottom, playerContentBottomPadding(viewModel: playerViewModel, iPhoneActive: 100, iPhoneInactive: 0)
-      )
+      .playerBottomPadding(active: 100, inactive: 0)
     }
     .toolbar {
       if downloadViewModel.hasDownloadQueue() {

@@ -53,6 +53,7 @@ class CoverArtCacheManager {
           let target = dir.appendingPathComponent("\(albumId).img")
           try? self.fileManager.removeItem(at: target)
           try? self.fileManager.moveItem(at: tempFile, to: target)
+          AlbumService.shared.invalidateCoverCache()
         }
       case .failure:
         break

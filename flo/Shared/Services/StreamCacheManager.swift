@@ -54,8 +54,14 @@ class StreamCacheManager {
       return nil
     }
 
-    record.lastAccessedAt = Date()
-    CoreDataManager.shared.saveRecord()
+    let now = Date()
+    if let last = record.lastAccessedAt, now.timeIntervalSince(last) < 120 {
+      return fileURL
+    }
+    record.lastAccessedAt = now
+    DispatchQueue.main.async {
+      CoreDataManager.shared.saveRecord()
+    }
 
     return fileURL
   }

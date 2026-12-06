@@ -15,80 +15,47 @@ struct AlbumsView: View {
   var isDownloadScreen: Bool = false
 
   var body: some View {
-    Group {
-      VStack(alignment: .leading) {
-        if self.isDownloadScreen {
-          if let image = UIImage(
-            contentsOfFile: viewModel.getAlbumCoverArt(
-              id: album.id, artistName: album.artist, albumName: album.name,
-              albumCover: album.albumCover))
-          {
-            albumArtwork(Image(uiImage: image))
-          } else {
-            if let image = UIImage(named: "placeholder") {
-              albumArtwork(Image(uiImage: image))
-            }
-          }
-        } else {
-          if let image = UIImage(
-            contentsOfFile: viewModel.getAlbumCoverArt(id: album.id, albumCover: album.albumCover))
-          {
-            albumArtwork(Image(uiImage: image))
-          } else {
-            LazyImage(
-              url: URL(
-                string: viewModel.getAlbumCoverArt(id: album.id, albumCover: album.albumCover))
-            ) { state in
-              if let image = state.image {
-                albumArtwork(image)
-              } else {
-                if let image = UIImage(named: "placeholder") {
-                  albumArtwork(Image(uiImage: image))
-                }
-              }
-            }
-          }
-        }
+    let coverPath: String = self.isDownloadScreen
+      ? viewModel.getAlbumCoverArt(
+        id: album.id, artistName: album.artist, albumName: album.name, albumCover: album.albumCover)
+      : viewModel.getAlbumCoverArt(id: album.id, albumCover: album.albumCover)
 
-        HStack(alignment: .center, spacing: 4) {
-          Text(album.name)
-            .customFont(.caption1)
-            .fontWeight(.bold)
-            .foregroundColor(.primary)
-            .truncationMode(.tail)
-            .lineLimit(1)
-            .multilineTextAlignment(.leading)
-
-          if album.isExplicit {
-            ExplicitBadge(size: .compact)
-          }
-        }
-        .padding(.trailing, 20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-
-        Text(album.albumArtist)
-          .customFont(.caption2)
-          .foregroundColor(.gray)
-          .truncationMode(.tail)
-          .padding(.trailing, 20)
-          .lineLimit(1)
-          .frame(maxWidth: .infinity, alignment: .leading)
-      }.padding()
-      .padding(.bottom, 12)
-    }
-  }
-
-  private func albumArtwork(_ image: Image) -> some View {
-    GeometryReader { proxy in
-      image
-        .resizable()
-        .scaledToFill()
-        .frame(width: proxy.size.width, height: proxy.size.width)
-        .clipShape(
-          RoundedRectangle(cornerRadius: 5, style: .continuous)
+    VStack(alignment: .leading) {
+      GeometryReader { proxy in
+        OrfeoArtworkView(
+          pathOrUrl: coverPath,
+          size: max(60, proxy.size.width),
+          cornerRadius: 8
         )
+      }
+      .aspectRatio(1, contentMode: .fit)
+
+      HStack(alignment: .center, spacing: 4) {
+        Text(album.name)
+          .customFont(.caption1)
+          .fontWeight(.bold)
+          .foregroundColor(.primary)
+          .truncationMode(.tail)
+          .lineLimit(1)
+          .multilineTextAlignment(.leading)
+
+        if album.isExplicit {
+          ExplicitBadge(size: .compact)
+        }
+      }
+      .padding(.trailing, 20)
+      .frame(maxWidth: .infinity, alignment: .leading)
+
+      Text(album.albumArtist)
+        .customFont(.caption2)
+        .foregroundColor(.gray)
+        .truncationMode(.tail)
+        .padding(.trailing, 20)
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
-    .aspectRatio(1, contentMode: .fit)
+    .padding()
+    .padding(.bottom, 12)
   }
 }
 
@@ -101,9 +68,9 @@ struct AlbumsView: View {
 /// Filtering is live on name + artist/albumArtist, case-insensitive.
 struct AlbumsGridView: View {
   @EnvironmentObject var albumViewModel: AlbumViewModel
-  @EnvironmentObject var playerViewModel: PlayerViewModel
   @EnvironmentObject var downloadViewModel: DownloadViewModel
   @EnvironmentObject var pins: PinnedStore
+  private let playerViewModel = PlayerViewModel.shared
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
   @State private var searchText = ""
 

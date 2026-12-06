@@ -54,18 +54,9 @@ final class QueueRowStore: ObservableObject {
   }
 
   func refreshDownloads(queue: [QueueEntity]) {
-    var ids = Set<String>()
-    for item in queue {
-      guard let id = item.id, !id.isEmpty else { continue }
-      let records = CoreDataManager.shared.getRecordByKey(
-        entity: SongEntity.self, key: \SongEntity.mediaFileId, value: id, limit: 1)
-      if let file = records.first?.fileURL, !file.isEmpty,
-        LocalFileManager.shared.fileExists(fileName: file)
-      {
-        ids.insert(id)
-      }
-    }
-    downloadedIds = ids
+    let allDownloaded = AlbumService.shared.getDownloadedMediaIdSet()
+    let queueIds = Set(queue.compactMap(\.id).filter { !$0.isEmpty })
+    downloadedIds = queueIds.intersection(allDownloaded)
   }
 
   func isStarred(_ song: QueueEntity) -> Bool {
@@ -221,52 +212,64 @@ struct QueueRowMenu: View {
 /// Album-level queue buttons for grid cells (right-click on Catalyst).
 /// Songs resolve on tap: downloads play offline, otherwise they stream.
 struct AlbumQueueMenu: View {
-  @ObservedObject var player: PlayerViewModel
+  let player: PlayerViewModel
   let album: Album
 
   var body: some View {
     Button {
+      OrfeoHaptics.light()
       player.playNext(album: album)
+      OrfeoToastCenter.shared.show("Se reproducirá a continuación", icon: "text.insert")
     } label: {
-      Label("Play Next", systemImage: "text.insert")
+      Label("Reproducir siguiente", systemImage: "text.insert")
     }
 
     Button {
+      OrfeoHaptics.light()
       player.playAfter(album: album)
+      OrfeoToastCenter.shared.show("Agregado después del contexto", icon: "text.append")
     } label: {
-      Label("Play After", systemImage: "text.append")
+      Label("Reproducir después", systemImage: "text.append")
     }
 
     Button {
+      OrfeoHaptics.light()
       player.appendToQueue(album: album)
+      OrfeoToastCenter.shared.show("Álbum agregado a la cola", icon: "text.badge.plus")
     } label: {
-      Label("Add to Queue", systemImage: "text.badge.plus")
+      Label("Agregar a la cola", systemImage: "text.badge.plus")
     }
   }
 }
 
 /// Playlist-level queue buttons for grid cells (right-click on Catalyst).
 struct PlaylistQueueMenu: View {
-  @ObservedObject var player: PlayerViewModel
+  let player: PlayerViewModel
   let playlist: Playlist
 
   var body: some View {
     Button {
+      OrfeoHaptics.light()
       player.playNext(playlist: playlist)
+      OrfeoToastCenter.shared.show("Se reproducirá a continuación", icon: "text.insert")
     } label: {
-      Label("Play Next", systemImage: "text.insert")
+      Label("Reproducir siguiente", systemImage: "text.insert")
     }
 
     Button {
+      OrfeoHaptics.light()
       player.playAfter(playlist: playlist)
+      OrfeoToastCenter.shared.show("Agregado después del contexto", icon: "text.append")
     } label: {
-      Label("Play After", systemImage: "text.append")
+      Label("Reproducir después", systemImage: "text.append")
     }
 
     Button {
+      OrfeoHaptics.light()
       player.appendToQueue(playlist: playlist)
+      OrfeoToastCenter.shared.show("Playlist agregada a la cola", icon: "text.badge.plus")
     } label: {
-      Label("Add to Queue", systemImage: "text.badge.plus")
+      Label("Agregar a la cola", systemImage: "text.badge.plus")
     }
   }
 }

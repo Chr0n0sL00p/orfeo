@@ -9,9 +9,9 @@ import SwiftUI
 
 struct ArtistDetailView: View {
   @EnvironmentObject var viewModel: AlbumViewModel
-  @EnvironmentObject var playerViewModel: PlayerViewModel
   @EnvironmentObject var downloadViewModel: DownloadViewModel
   @EnvironmentObject var pins: PinnedStore
+  private let playerViewModel = PlayerViewModel.shared
 
   @StateObject var artistDetailViewModel = ArtistDetailViewModel()
 
@@ -210,7 +210,7 @@ struct ArtistDetailView: View {
             AlbumsView(viewModel: viewModel, album: album)
           }
         }
-      }.padding(.bottom, playerContentBottomPadding(viewModel: playerViewModel, iPhoneActive: 100, iPhoneInactive: 12))
+      }.playerBottomPadding(active: 100, inactive: 12)
     }
     .onReceive(artistDetailViewModel.playableSongs) { songs in
       if songs.isEmpty {

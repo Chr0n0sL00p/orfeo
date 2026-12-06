@@ -11,6 +11,24 @@ import Foundation
 class AlbumService {
   static let shared = AlbumService()
 
+  private let coverCacheLock = NSLock()
+  private var coverURLCache: [String: String] = [:]
+  private var downloadedMediaIdsCache: Set<String>?
+
+  func invalidateCoverCache() {
+    coverCacheLock.lock()
+    coverURLCache.removeAll()
+    downloadedMediaIdsCache = nil
+    coverCacheLock.unlock()
+  }
+
+  func invalidateDownloadedCache() {
+    coverCacheLock.lock()
+    coverURLCache.removeAll()
+    downloadedMediaIdsCache = nil
+    coverCacheLock.unlock()
+  }
+
   func buildRemoteStreamUrl(id: String) -> String {
     let maxBitrate = UserDefaultsManager.maxBitRate
 
@@ -340,61 +358,93 @@ class AlbumService {
     contextName: String? = nil,
     albumCover: String = ""
   ) -> String {
-    // If album already has a cover URL/path, use it
-    if !albumCover.isEmpty {
-      if albumCover.hasPrefix("/") {
-        return albumCover
-      } else if albumCover.hasPrefix("http") {
-        return albumCover
-      } else {
-        // Could be a relative path, try to get full path
-        if LocalFileManager.shared.fileExists(fileName: albumCover) {
+    let cacheKey = "al|\(albumId)|\(trackId)|\(artistName)|\(albumName)|\(contextName ?? "")|\(albumCover)"
+    coverCacheLock.lock()
+    if let cached = coverURLCache[cacheKey] {
+      coverCacheLock.unlock()
+      return cached
+    }
+    coverCacheLock.unlock()
+
+    let resolved: String = {
+      if !albumCover.isEmpty {
+        if albumCover.hasPrefix("/") {
+          return albumCover
+        } else if albumCover.hasPrefix("http") {
+          return albumCover
+        } else if LocalFileManager.shared.fileExists(fileName: albumCover) {
           return LocalFileManager.shared.fileURL(for: albumCover)?.path ?? ""
         }
       }
-    }
 
-    let target = "Media/\(artistName)/\(albumName)/cover.png"
-    let anotherTarget = "Media/Various Artists/\(albumName)/cover/\(trackId).png"
-    let contextTarget =
-      contextName.map { "Media/Various Artists/\($0)/cover/\(trackId).png" }
+      let target = "Media/\(artistName)/\(albumName)/cover.png"
+      let anotherTarget = "Media/Various Artists/\(albumName)/cover/\(trackId).png"
+      let contextTarget =
+        contextName.map { "Media/Various Artists/\($0)/cover/\(trackId).png" }
 
-    if LocalFileManager.shared.fileExists(fileName: target) {
-      return LocalFileManager.shared.fileURL(for: target)?.path ?? ""
-    } else if let contextTarget, LocalFileManager.shared.fileExists(fileName: contextTarget) {
-      return LocalFileManager.shared.fileURL(for: contextTarget)?.path ?? ""
-    } else if LocalFileManager.shared.fileExists(fileName: anotherTarget) {
-      return LocalFileManager.shared.fileURL(for: anotherTarget)?.path ?? ""
-    } else if let cached = CoverArtCacheManager.shared.cachedFilePath(albumId: albumId) {
-      return cached
-    } else {
-      return
-        "\(UserDefaultsManager.serverBaseURL)\(API.SubsonicEndpoint.coverArt)\(AuthService.shared.getCreds(key: "subsonicToken"))&id=al-\(albumId)&size=300"
+      if !artistName.isEmpty, !albumName.isEmpty, LocalFileManager.shared.fileExists(fileName: target) {
+        return LocalFileManager.shared.fileURL(for: target)?.path ?? ""
+      } else if let contextTarget, LocalFileManager.shared.fileExists(fileName: contextTarget) {
+        return LocalFileManager.shared.fileURL(for: contextTarget)?.path ?? ""
+      } else if !albumName.isEmpty, !trackId.isEmpty, LocalFileManager.shared.fileExists(fileName: anotherTarget) {
+        return LocalFileManager.shared.fileURL(for: anotherTarget)?.path ?? ""
+      } else if !albumId.isEmpty, let cached = CoverArtCacheManager.shared.cachedFilePath(albumId: albumId) {
+        return cached
+      } else {
+        return
+          "\(UserDefaultsManager.serverBaseURL)\(API.SubsonicEndpoint.coverArt)\(AuthService.shared.getCreds(key: "subsonicToken"))&id=al-\(albumId)&size=300"
+      }
+    }()
+
+    coverCacheLock.lock()
+    if coverURLCache.count > 2000 {
+      coverURLCache.removeAll()
     }
+    coverURLCache[cacheKey] = resolved
+    coverCacheLock.unlock()
+    return resolved
   }
 
   func getPlaylistCover(playlistId: String, playlistName: String? = nil) -> String {
-    // Downloaded playlists store their own cover next to their tracks:
-    // Media/Various Artists/<playlist name>/cover.png
-    if let playlistName, !playlistName.isEmpty {
-      let nameTarget = "Media/Various Artists/\(playlistName)/cover.png"
-
-      if LocalFileManager.shared.fileExists(fileName: nameTarget) {
-        return LocalFileManager.shared.fileURL(for: nameTarget)?.path ?? ""
-      }
-    }
-
-    let target = "Media/Various Artists/\(playlistId)/cover.png"
-
-    if LocalFileManager.shared.fileExists(fileName: target) {
-      return LocalFileManager.shared.fileURL(for: target)?.path ?? ""
-    } else if let cached = CoverArtCacheManager.shared.cachedFilePath(albumId: playlistId) {
+    let cacheKey = "pl|\(playlistId)|\(playlistName ?? "")"
+    coverCacheLock.lock()
+    if let cached = coverURLCache[cacheKey] {
+      coverCacheLock.unlock()
       return cached
-    } else {
-      let artId = playlistId.hasPrefix("pl-") ? playlistId : "pl-\(playlistId)"
-      return
-        "\(UserDefaultsManager.serverBaseURL)\(API.SubsonicEndpoint.coverArt)\(AuthService.shared.getCreds(key: "subsonicToken"))&id=\(artId)&size=300"
     }
+    coverCacheLock.unlock()
+
+    let resolved: String = {
+      // Downloaded playlists store their own cover next to their tracks:
+      // Media/Various Artists/<playlist name>/cover.png
+      if let playlistName, !playlistName.isEmpty {
+        let nameTarget = "Media/Various Artists/\(playlistName)/cover.png"
+
+        if LocalFileManager.shared.fileExists(fileName: nameTarget) {
+          return LocalFileManager.shared.fileURL(for: nameTarget)?.path ?? ""
+        }
+      }
+
+      let target = "Media/Various Artists/\(playlistId)/cover.png"
+
+      if LocalFileManager.shared.fileExists(fileName: target) {
+        return LocalFileManager.shared.fileURL(for: target)?.path ?? ""
+      } else if let cached = CoverArtCacheManager.shared.cachedFilePath(albumId: playlistId) {
+        return cached
+      } else {
+        let artId = playlistId.hasPrefix("pl-") ? playlistId : "pl-\(playlistId)"
+        return
+          "\(UserDefaultsManager.serverBaseURL)\(API.SubsonicEndpoint.coverArt)\(AuthService.shared.getCreds(key: "subsonicToken"))&id=\(artId)&size=300"
+      }
+    }()
+
+    coverCacheLock.lock()
+    if coverURLCache.count > 2000 {
+      coverURLCache.removeAll()
+    }
+    coverURLCache[cacheKey] = resolved
+    coverCacheLock.unlock()
+    return resolved
   }
 
   func getArtistCover(artistId: String, imageURL: String = "") -> String {
@@ -539,6 +589,7 @@ class AlbumService {
     }
 
     CoreDataManager.shared.saveRecord()
+    invalidateDownloadedCache()
   }
 
   func saveAlbum(_ albumToDownload: Album) {
@@ -553,6 +604,7 @@ class AlbumService {
     album.explicitStatus = albumToDownload.explicitStatus.rawValue
 
     CoreDataManager.shared.saveRecord()
+    invalidateDownloadedCache()
   }
 
   func savePlaylist(_ playlistToDownload: Playlist) {
@@ -566,6 +618,7 @@ class AlbumService {
     playlist.artistName = "Various Artists"
 
     CoreDataManager.shared.saveRecord()
+    invalidateDownloadedCache()
   }
 
   func checkIfAlbumDownloaded(albumID: String) -> Bool {
@@ -668,6 +721,7 @@ class AlbumService {
 
             CoreDataManager.shared.deleteRecordByKey(
               entity: SongEntity.self, key: \SongEntity.albumId, value: albumId)
+            self.invalidateDownloadedCache()
           }
 
           completion(.success(true))
@@ -700,6 +754,7 @@ class AlbumService {
 
             CoreDataManager.shared.deleteRecordByKey(
               entity: SongEntity.self, key: \SongEntity.albumId, value: playlistId)
+            self.invalidateDownloadedCache()
           }
 
           completion(.success(true))
@@ -784,6 +839,7 @@ class AlbumService {
             if success {
               CoreDataManager.shared.deleteRecordByKey(
                 entity: SongEntity.self, key: \SongEntity.id, value: songId)
+              self.invalidateDownloadedCache()
             }
 
             completion(.success(true))
@@ -1008,6 +1064,13 @@ extension AlbumService {
 
 extension AlbumService {
   func getDownloadedMediaIdSet() -> Set<String> {
+    coverCacheLock.lock()
+    if let cached = downloadedMediaIdsCache {
+      coverCacheLock.unlock()
+      return cached
+    }
+    coverCacheLock.unlock()
+
     let records = CoreDataManager.shared.getRecordByKey(
       entity: SongEntity.self, key: \SongEntity.status, value: "Downloaded"
     )
@@ -1017,6 +1080,22 @@ extension AlbumService {
       guard !mediaId.isEmpty, let path = entity.fileURL else { continue }
       if resolveLocalDownloadedFileURL(storedPath: path) != nil {
         result.insert(mediaId)
+      }
+    }
+    coverCacheLock.lock()
+    downloadedMediaIdsCache = result
+    coverCacheLock.unlock()
+    return result
+  }
+
+  func getDownloadedAlbumIdSet() -> Set<String> {
+    let records = CoreDataManager.shared.getRecordByKey(
+      entity: SongEntity.self, key: \SongEntity.status, value: "Downloaded"
+    )
+    var result = Set<String>()
+    for entity in records {
+      if let albumId = entity.albumId, !albumId.isEmpty {
+        result.insert(albumId)
       }
     }
     return result

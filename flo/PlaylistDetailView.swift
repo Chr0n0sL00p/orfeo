@@ -11,47 +11,33 @@ struct PlaylistCoverImageView: View {
   let pathOrUrlString: String
 
   var body: some View {
-    if pathOrUrlString.hasPrefix("http://") || pathOrUrlString.hasPrefix("https://") {
-      AsyncImage(url: URL(string: pathOrUrlString)) { phase in
-        switch phase {
-        case .success(let image):
-          image
-            .resizable()
-            .aspectRatio(contentMode: .fit)
-        case .failure, .empty:
-          placeholderImage
-        @unknown default:
-          placeholderImage
-        }
-      }
-    } else if let uiImage = UIImage(contentsOfFile: pathOrUrlString) {
-      Image(uiImage: uiImage)
-        .resizable()
-        .aspectRatio(contentMode: .fit)
-    } else {
-      placeholderImage
-    }
-  }
-
-  private var placeholderImage: some View {
-    Image(uiImage: UIImage(named: "placeholder") ?? UIImage())
-      .resizable()
-      .aspectRatio(contentMode: .fit)
+    OrfeoArtworkView(
+      pathOrUrl: pathOrUrlString,
+      size: 260,
+      cornerRadius: 12,
+      contentMode: .fit,
+      placeholderIcon: "music.note.list",
+      highPriority: true
+    )
   }
 }
 
 struct PlaylistDetailView: View {
   @EnvironmentObject private var viewModel: AlbumViewModel
-  @EnvironmentObject private var playerViewModel: PlayerViewModel
   @EnvironmentObject private var downloadViewModel: DownloadViewModel
   @EnvironmentObject private var pins: PinnedStore
+  private let playerViewModel = PlayerViewModel.shared
+  @StateObject private var trackObserver = NowPlayingTrackObserver()
+  @AppStorage(UserDefaultsKeys.orfeoAccentPreset) private var accentPreset = "gold"
 
   @State private var showDownloadSheet: Bool = false
   @State private var showDeleteAlbumAlert: Bool = false
 
   var body: some View {
+    let accent = OrfeoTheme.accentColor(for: accentPreset)
+
     ScrollView {
-      VStack {
+      LazyVStack(spacing: 4) {
         PlaylistCoverImageView(
           pathOrUrlString: viewModel.getPlaylistCoverArt(
             id: viewModel.playlist.id,
@@ -59,102 +45,139 @@ struct PlaylistDetailView: View {
             playlistName: viewModel.playlist.name
           )
         )
-        .frame(width: 300, height: 300)
-        .clipShape(
-          RoundedRectangle(cornerRadius: 10, style: .continuous)
-        )
-        .shadow(radius: 5)
+        .shadow(color: .black.opacity(0.45), radius: 14, x: 0, y: 6)
         .padding(.top, 10)
 
         Text(viewModel.playlist.name)
           .customFont(.title)
           .fontWeight(.bold)
           .multilineTextAlignment(.center)
-          .padding(.bottom, 5)
+          .padding(.top, 8)
+          .padding(.bottom, 4)
 
-        Text(viewModel.playlist.comment)
-          .customFont(.body)
-          .multilineTextAlignment(.center)
-          .padding(.bottom, 10)
+        if !viewModel.playlist.comment.isEmpty {
+          Text(viewModel.playlist.comment)
+            .customFont(.body)
+            .multilineTextAlignment(.center)
+            .padding(.bottom, 6)
+        }
 
         Text(
-          "by \(viewModel.playlist.ownerName) (\(viewModel.playlist.isPublic ? "public" : "private"))"
+          "de \(viewModel.playlist.ownerName) (\(viewModel.playlist.isPublic ? "pública" : "privada"))"
         )
         .customFont(.caption1)
+        .foregroundColor(.secondary)
         .multilineTextAlignment(.center)
-        .padding(.bottom, 10)
+        .padding(.bottom, 12)
 
-        HStack(spacing: 20) {
+        HStack(spacing: 14) {
           Button(action: {
+            OrfeoHaptics.light()
             playerViewModel.playItem(
               item: viewModel.playlist,
               isFromLocal: false)
-
           }) {
-            Text("Play")
-              .foregroundColor(.white)
-              .customFont(.headline)
-              .padding(.vertical, 10)
-              .padding(.horizontal, 30)
-              .background(Color("PlayerColor"))
-              .cornerRadius(5)
-          }.disabled(viewModel.playlist.songs.isEmpty)
+            HStack(spacing: 6) {
+              Image(systemName: "play.fill")
+              Text("Reproducir")
+            }
+            .font(.subheadline.weight(.bold))
+            .foregroundColor(.black)
+            .padding(.vertical, 10)
+            .padding(.horizontal, 26)
+            .background(accent)
+            .clipShape(Capsule())
+          }
+          .disabled(viewModel.playlist.songs.isEmpty)
 
           Button(action: {
+            OrfeoHaptics.light()
             playerViewModel.shuffleItem(
               item: viewModel.playlist,
               isFromLocal: false)
           }) {
-            Text("Shuffle")
-              .foregroundColor(.white)
-              .customFont(.headline)
-              .padding(.vertical, 10)
-              .padding(.horizontal, 30)
-              .background(Color("PlayerColor"))
-              .cornerRadius(5)
-          }.disabled(viewModel.playlist.songs.isEmpty)
+            HStack(spacing: 6) {
+              Image(systemName: "shuffle")
+              Text("Aleatorio")
+            }
+            .font(.subheadline.weight(.bold))
+            .foregroundColor(accent)
+            .padding(.vertical, 10)
+            .padding(.horizontal, 24)
+            .background(accent.opacity(0.14))
+            .clipShape(Capsule())
+          }
+          .disabled(viewModel.playlist.songs.isEmpty)
         }
-        .padding(.bottom, 20)
+        .padding(.bottom, 16)
 
-        ForEach(Array(viewModel.playlist.songs.enumerated()), id: \.element) { idx, song in
-          VStack {
-            HStack(alignment: .top) {
+        ForEach(Array(viewModel.playlist.songs.enumerated()), id: \.element.id) { idx, song in
+          let isCurrent = trackObserver.currentSongId == song.id
+          let mediaKey = song.mediaFileId.isEmpty ? song.id : song.mediaFileId
+          let dlItem = downloadViewModel.downloadItem(for: mediaKey)
+
+          HStack(alignment: .center, spacing: 10) {
+            if isCurrent {
+              Image(systemName: trackObserver.isPlaying ? "waveform" : "pause.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(accent)
+                .frame(width: 24, alignment: .trailing)
+            } else {
               Text("\(idx + 1)")
                 .customFont(.caption1)
                 .foregroundColor(.gray)
-                .padding(.trailing, 5)
-
-              VStack(alignment: .leading) {
-                HStack(alignment: .center, spacing: 6) {
-                  Text(song.title)
-                    .fontWeight(.medium)
-                    .lineLimit(1)
-
-                  if song.isExplicit {
-                    ExplicitBadge(size: .compact)
-                  }
-                }
-
-                Text(song.artist).customFont(.caption1).offset(y: 5)
-
-                Spacer()
-              }
-
-              Spacer()
-
-              if !song.fileUrl.isEmpty {
-                Image(systemName: "arrow.down.circle.fill")
-                  .font(.system(size: 14))
-              }
-
-              Text(timeString(for: song.duration)).customFont(.caption1)
+                .frame(width: 24, alignment: .trailing)
             }
+
+            VStack(alignment: .leading, spacing: 2) {
+              HStack(alignment: .center, spacing: 6) {
+                Text(song.title)
+                  .fontWeight(isCurrent ? .semibold : .medium)
+                  .foregroundColor(isCurrent ? accent : .primary)
+                  .lineLimit(1)
+
+                if song.isExplicit {
+                  ExplicitBadge(size: .compact)
+                }
+              }
+
+              Text(song.artist)
+                .customFont(.caption1)
+                .foregroundColor(.gray)
+                .lineLimit(1)
+            }
+
+            Spacer()
+
+            TrackDownloadBadge(isDownloaded: !song.fileUrl.isEmpty, downloadItem: dlItem, accent: accent)
+
+            Text(timeString(for: song.duration))
+              .customFont(.caption2)
+              .monospacedDigit()
+              .foregroundColor(.gray)
           }
-          .padding()
-          .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-          .listRowSeparator(.hidden)
+          .padding(.horizontal, 16)
+          .padding(.vertical, 9)
+          .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+              .fill(isCurrent ? accent.opacity(0.10) : Color.clear)
+          )
           .contentShape(Rectangle())
+          .spotifySwipeActions(
+            onQueue: {
+              playerViewModel.playNext(
+                song: song, contextName: viewModel.playlist.name,
+                isFromLocal: false, isFromPlaylist: true)
+              OrfeoToastCenter.shared.show("Siguiente: \(song.title)", icon: "text.badge.plus")
+            },
+            onSecondary: {
+              AlbumService.shared.starSong(songId: song.id) { _ in }
+              OrfeoHaptics.success()
+              OrfeoToastCenter.shared.show("Favorita: \(song.title)", icon: "heart.fill")
+            }
+          )
           .onTapGesture {
+            OrfeoHaptics.light()
             playerViewModel.playBySong(
               idx: idx, item: viewModel.playlist, isFromLocal: false)
           }
@@ -169,7 +192,7 @@ struct PlaylistDetailView: View {
                     album: viewModel.playlist, songId: song.id, isFromPlaylist: true)
                   viewModel.setActivePlaylist(playlist: viewModel.playlist)
                 } label: {
-                  Label("Remove Download", systemImage: "arrow.down.circle")
+                  Label("Quitar descarga", systemImage: "arrow.down.circle")
                 }
               } else {
                 Button {
@@ -180,12 +203,12 @@ struct PlaylistDetailView: View {
                     album: playlist, song: viewModel.playlist.songs[idx], isFromPlaylist: true,
                     playlistIndex: idx)
                 } label: {
-                  Label("Download", systemImage: "arrow.down.circle")
+                  Label("Descargar", systemImage: "arrow.down.circle")
                 }
               }
             }
         }
-        .listStyle(PlainListStyle()).customFont(.body)
+        .customFont(.body)
       }
       .toolbar {
         Button(action: {
@@ -258,7 +281,7 @@ struct PlaylistDetailView: View {
           downloadViewModel.downloadWatcher = false  // uh anti pattern
         }
       }
-      .padding(.bottom, playerContentBottomPadding(viewModel: playerViewModel, iPhoneActive: 100, iPhoneInactive: 12))
+      .playerBottomPadding(active: 100, inactive: 12)
     }
   }
 }

@@ -15,44 +15,14 @@ struct PlaylistsView: View {
   var body: some View {
     Group {
       VStack(alignment: .leading) {
-        if let image = UIImage(
-          contentsOfFile: viewModel.getPlaylistCoverArt(
-            id: playlist.id, coverArtId: playlist.coverArtId, playlistName: playlist.name))
-        {
-          Image(uiImage: image)
-            .resizable()
-            .aspectRatio(contentMode: .fill)
-            .frame(maxWidth: .infinity, maxHeight: 300)
-            .clipShape(
-              RoundedRectangle(cornerRadius: 5, style: .continuous)
-            )
-        } else {
-          LazyImage(
-            url: URL(
-              string: viewModel.getPlaylistCoverArt(
-                id: playlist.id, coverArtId: playlist.coverArtId, playlistName: playlist.name))
-          ) { state in
-            if let image = state.image {
-              image
-                .resizable()
-                .aspectRatio(contentMode: .fill)
-                .frame(maxWidth: .infinity, maxHeight: 300)
-                .clipShape(
-                  RoundedRectangle(cornerRadius: 5, style: .continuous)
-                )
-            } else {
-              if let image = UIImage(named: "placeholder") {
-                Image(uiImage: image)
-                  .resizable()
-                  .aspectRatio(contentMode: .fill)
-                  .frame(maxWidth: .infinity, maxHeight: 300)
-                  .clipShape(
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
-                  )
-              }
-            }
-          }
-        }
+        OrfeoArtworkView(
+          pathOrUrl: viewModel.getPlaylistCoverArt(
+            id: playlist.id, coverArtId: playlist.coverArtId, playlistName: playlist.name),
+          size: 164,
+          cornerRadius: 8,
+          placeholderIcon: "music.note.list"
+        )
+        .frame(maxWidth: .infinity)
 
         HStack(alignment: .center, spacing: 4) {
           Text(playlist.name)
@@ -64,8 +34,9 @@ struct PlaylistsView: View {
             .multilineTextAlignment(.leading)
 
           if !playlist.isPublic {
-            Text("🔒")
-              .customFont(.caption2)
+            Image(systemName: "lock.fill")
+              .font(.system(size: 10, weight: .semibold))
+              .foregroundColor(.secondary)
           }
         }
         .padding(.trailing, 20)

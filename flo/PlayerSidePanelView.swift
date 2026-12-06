@@ -36,6 +36,53 @@ private extension View {
   func sidePanelHeader() -> some View { modifier(SidePanelHeaderModifier()) }
 }
 
+private struct SidePanelSyncedLyricsList: View {
+  @ObservedObject var viewModel: PlayerViewModel
+  @ObservedObject var tracker: PlaybackProgressTracker
+  let colorScheme: ColorScheme
+
+  var body: some View {
+    ScrollViewReader { proxy in
+      ScrollView {
+        LazyVStack(spacing: 14) {
+          ForEach(Array(viewModel.lyrics.enumerated()), id: \.element.id) { idx, line in
+            let isCurrent = idx == tracker.currentLyricsLineIndex
+            Text(line.text)
+              .customFont(isCurrent ? .title3 : .body)
+              .fontWeight(isCurrent ? .semibold : .regular)
+              .multilineTextAlignment(.leading)
+              .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+              .lineSpacing(6)
+              .padding(.horizontal, 14)
+              .padding(.vertical, 3)
+              .foregroundColor(isCurrent ? (colorScheme == .dark ? Color.white : Color.black) : (colorScheme == .dark ? Color.white.opacity(0.45) : Color.black.opacity(0.45)))
+              .animation(.easeInOut(duration: 0.22), value: tracker.currentLyricsLineIndex)
+              .id(idx)
+              .onTapGesture {
+                let progress = line.timestamp / max(viewModel.nowPlaying.duration, 0.1)
+                let clamped = min(max(progress, 0), 1)
+                viewModel.seek(to: clamped)
+                viewModel.play()
+              }
+          }
+          Spacer().frame(height: 120)
+        }
+        .padding(.vertical, 12)
+      }
+      .onAppear {
+        guard tracker.currentLyricsLineIndex >= 0 else { return }
+        proxy.scrollTo(tracker.currentLyricsLineIndex, anchor: .center)
+      }
+      .onChange(of: tracker.currentLyricsLineIndex) { newIndex in
+        guard newIndex >= 0 else { return }
+        withAnimation(.easeInOut(duration: 0.45)) {
+          proxy.scrollTo(newIndex, anchor: .center)
+        }
+      }
+    }
+  }
+}
+
 struct PlayerSidePanelView: View {
   @Environment(\.colorScheme) private var colorScheme
   @Binding var activePanel: FloatingPlayerPanel?
@@ -137,44 +184,11 @@ struct PlayerSidePanelView: View {
               .foregroundColor(colorScheme == .dark ? Color.white : Color.black)
           }
         } else {
-          ScrollViewReader { proxy in
-            ScrollView {
-              LazyVStack(spacing: 14) {
-                ForEach(Array(viewModel.lyrics.enumerated()), id: \.element.id) { idx, line in
-                  let isCurrent = idx == viewModel.currentLyricsLineIndex
-                  Text(line.text)
-                    .customFont(isCurrent ? .title3 : .body)
-                    .fontWeight(isCurrent ? .semibold : .regular)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-                    .lineSpacing(6)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 3)
-                    .foregroundColor(isCurrent ? (colorScheme == .dark ? Color.white : Color.black) : (colorScheme == .dark ? Color.white.opacity(0.45) : Color.black.opacity(0.45)))
-                    .animation(.easeInOut(duration: 0.22), value: viewModel.currentLyricsLineIndex)
-                    .id(idx)
-                    .onTapGesture {
-                      let progress = line.timestamp / max(viewModel.nowPlaying.duration, 0.1)
-                      let clamped = min(max(progress, 0), 1)
-                      viewModel.seek(to: clamped)
-                      viewModel.play()
-                    }
-                }
-                Spacer().frame(height: 120)
-              }
-              .padding(.vertical, 12)
-            }
-            .onAppear {
-              guard viewModel.currentLyricsLineIndex >= 0 else { return }
-              proxy.scrollTo(viewModel.currentLyricsLineIndex, anchor: .center)
-            }
-            .onChange(of: viewModel.currentLyricsLineIndex) { newIndex in
-              guard newIndex >= 0 else { return }
-              withAnimation(.easeInOut(duration: 0.45)) {
-                proxy.scrollTo(newIndex, anchor: .center)
-              }
-            }
-          }
+          SidePanelSyncedLyricsList(
+            viewModel: viewModel,
+            tracker: viewModel.progressTracker,
+            colorScheme: colorScheme
+          )
         }
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

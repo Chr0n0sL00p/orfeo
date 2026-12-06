@@ -12,9 +12,9 @@ struct AlbumView: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
-  @EnvironmentObject var playerViewModel: PlayerViewModel
   @EnvironmentObject var downloadViewModel: DownloadViewModel
   @EnvironmentObject var pins: PinnedStore
+  private let playerViewModel = PlayerViewModel.shared
 
   @ObservedObject var viewModel: AlbumViewModel
 
@@ -60,51 +60,28 @@ struct AlbumView: View {
     ScrollView {
       VStack {
         if !viewModel.isDownloaded {
-          LazyImage(url: URL(string: viewModel.album.albumCover)) { state in
-            if let image = state.image {
-              image
-                .resizable()
-                .aspectRatio(contentMode: .fit)
-                .frame(width: 300, height: 300)
-                .clipShape(
-                  RoundedRectangle(cornerRadius: 10, style: .continuous)
-                )
-                .shadow(radius: 5)
-                .padding(.top, 10)
-            } else {
-              Color("PlayerColor").frame(width: 300, height: 300)
-                .cornerRadius(5)
-                .padding(.top, 10)
-            }
-          }.padding(.bottom, 10)
+          OrfeoArtworkView(
+            pathOrUrl: viewModel.album.albumCover,
+            size: 280,
+            cornerRadius: 12,
+            contentMode: .fit,
+            highPriority: true
+          )
+          .shadow(color: .black.opacity(0.4), radius: 10, x: 0, y: 5)
+          .padding(.top, 10)
+          .padding(.bottom, 10)
         } else {
-          if let image = UIImage(
-            contentsOfFile: viewModel.getAlbumCoverArt(
+          OrfeoArtworkView(
+            pathOrUrl: viewModel.getAlbumCoverArt(
               id: viewModel.album.id, artistName: viewModel.album.artist,
-              albumName: viewModel.album.name))
-          {
-            Image(uiImage: image)
-              .resizable()
-              .aspectRatio(contentMode: .fit)
-              .frame(width: 300, height: 300)
-              .clipShape(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-              )
-              .shadow(radius: 5)
-              .padding(.top, 10)
-          } else {
-            if let image = UIImage(named: "placeholder") {
-              Image(uiImage: image)
-                .resizable()
-                .aspectRatio(contentMode: .fit)
-                .frame(width: 300, height: 300)
-                .clipShape(
-                  RoundedRectangle(cornerRadius: 10, style: .continuous)
-                )
-                .shadow(radius: 5)
-                .padding(.top, 10)
-            }
-          }
+              albumName: viewModel.album.name),
+            size: 280,
+            cornerRadius: 12,
+            contentMode: .fit,
+            highPriority: true
+          )
+          .shadow(color: .black.opacity(0.4), radius: 10, x: 0, y: 5)
+          .padding(.top, 10)
         }
 
         VStack {
@@ -179,8 +156,7 @@ struct AlbumView: View {
         )
         .environmentObject(downloadViewModel)
 
-      }.padding(
-        .bottom, playerContentBottomPadding(viewModel: playerViewModel, iPhoneActive: 100, iPhoneInactive: 10))
+      }.playerBottomPadding(active: 100, inactive: 10)
     }
     .toolbar {
       if !isDownloadScreen {

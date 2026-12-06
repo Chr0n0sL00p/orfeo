@@ -34,6 +34,8 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         #endif
 
         #if os(iOS)
+        OrfeoImagePipelineConfigurator.configure()
+        OrfeoHaptics.prepare()
         OrfeoTheme.applyGlobalBarAppearance()
         WatchConnectivityManager.shared.start()
         #endif

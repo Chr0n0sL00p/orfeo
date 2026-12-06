@@ -16,7 +16,7 @@ import UniformTypeIdentifiers
 /// (album songs, playlists, all-songs, liked songs). Long-press menus and
 /// Catalyst right-click menus both pick these up.
 struct QueueMenuButtons: View {
-  @ObservedObject var player: PlayerViewModel
+  let player: PlayerViewModel
 
   let songs: [Song]
   let contextName: String

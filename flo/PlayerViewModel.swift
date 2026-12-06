@@ -12,8 +12,21 @@ import MediaPlayer
 import SwiftUI
 import os
 
+/// High-frequency playback timer & scrubbing state isolated from `PlayerViewModel`
+/// so 1s periodic ticks only re-render the mini progress bar, scrubber, and active lyrics.
+final class PlaybackProgressTracker: ObservableObject {
+  @Published var progress: Double = 0.0
+  @Published var currentTimeString: String = "00:00"
+  @Published var totalTimeString: String = "00:00"
+  @Published var isSeeking: Bool = false
+  @Published var currentLyricsLineIndex: Int = -1
+  @Published var sleepTimerLabel: String? = nil
+}
+
 class PlayerViewModel: ObservableObject {
   static let shared = PlayerViewModel()
+
+  let progressTracker = PlaybackProgressTracker()
 
   private var player: AVQueuePlayer?
   private var playerItem: AVPlayerItem?
@@ -69,21 +82,55 @@ class PlayerViewModel: ObservableObject {
   @Published var isMediaLoading: Bool = false
   @Published var isShuffling: Bool = false
   @Published var isPlaying: Bool = false
-  @Published var isSeeking: Bool = false
   @Published var isLyricsMode: Bool = false
 
   @Published var lyrics: [LyricsLine] = []
-  @Published var currentLyricsLineIndex: Int = 0
   @Published var isLoadingLyrics: Bool = false
   @Published var lyricsError: String?
 
-  @Published var progress: Double = 0.0
-
-  @Published var currentTimeString: String = "00:00"
-  @Published var totalTimeString: String = "00:00"
   @Published var shouldHidePlayer: Bool = false
   @Published var externalOutputName: String?
   @Published var isStarred: Bool = false
+  @Published var playbackSpeed: Float = 1.0
+
+  // Forwarding accessors backed by `progressTracker` (zero PlayerViewModel objectWillChange churn)
+  var isSeeking: Bool {
+    get { progressTracker.isSeeking }
+    set { progressTracker.isSeeking = newValue }
+  }
+  var progress: Double {
+    get { progressTracker.progress }
+    set { progressTracker.progress = newValue }
+  }
+  var currentTimeString: String {
+    get { progressTracker.currentTimeString }
+    set {
+      if progressTracker.currentTimeString != newValue {
+        progressTracker.currentTimeString = newValue
+      }
+    }
+  }
+  var totalTimeString: String {
+    get { progressTracker.totalTimeString }
+    set {
+      if progressTracker.totalTimeString != newValue {
+        progressTracker.totalTimeString = newValue
+      }
+    }
+  }
+  var currentLyricsLineIndex: Int {
+    get { progressTracker.currentLyricsLineIndex }
+    set {
+      if progressTracker.currentLyricsLineIndex != newValue {
+        progressTracker.currentLyricsLineIndex = newValue
+      }
+    }
+  }
+
+  private var seekInFlight: Bool = false
+  private var sleepTimerEndDate: Date?
+  private(set) var sleepTimerEndOfTrack: Bool = false
+  private var sleepCountdownTimer: Timer?
   @Published var playbackVolume: Float = UserDefaultsManager.playbackVolume {
     didSet {
       let clamped = min(max(playbackVolume, 0), 1)
@@ -509,6 +556,14 @@ class PlayerViewModel: ObservableObject {
     // FLO-3: authoritative end-of-track signal; replaces sole reliance on rounding.
     guard !isLiveRadio else { return }
 
+    if sleepTimerEndOfTrack {
+      sleepTimerEndOfTrack = false
+      progressTracker.sleepTimerLabel = nil
+      pause()
+      OrfeoToastCenter.shared.show("Temporizador: pista finalizada", icon: "moon.zzz.fill")
+      return
+    }
+
     // Crossfade: the outgoing item ended while the incoming player is already
     // audible — promote it instead of starting a new transition.
     if isCrossfading {
@@ -825,19 +880,30 @@ class PlayerViewModel: ObservableObject {
   private func advanceTrackState() {
     guard hasNowPlaying(), let item = playerItem else { return }
 
+    if sleepTimerEndOfTrack {
+      sleepTimerEndOfTrack = false
+      progressTracker.sleepTimerLabel = nil
+      pause()
+      OrfeoToastCenter.shared.show("Temporizador: pista finalizada", icon: "moon.zzz.fill")
+      return
+    }
+
     progress = 0.0
     currentTimeString = "00:00"
     isMediaLoading = false
     isMediaFailed = false
 
     applyCommonTrackState(for: item)
-    updateNowPlayingInfo(progress: 0, rate: isPlaying ? 1.0 : 0.0)
+    updateNowPlayingInfo(progress: 0, rate: isPlaying ? playbackSpeed : 0.0)
     UserDefaultsManager.removeObject(key: UserDefaultsKeys.nowPlayingProgress)
 
     // Resume after a failure-recovery advance; a natural gapless advance is
     // already playing, where this is a harmless no-op.
     if isPlaying {
       player?.play()
+      if playbackSpeed != 1.0 {
+        player?.rate = playbackSpeed
+      }
     }
 
     primeGaplessNext()
@@ -1263,13 +1329,21 @@ class PlayerViewModel: ObservableObject {
       guard let self else { return }
       let currentTime = CMTimeGetSeconds(time)
 
-      if self.totalDuration.isFinite, self.totalDuration > 0 {
-        self.progress = currentTime / self.totalDuration
-      } else {
-        self.progress = 0.0
-      }
+      if !self.progressTracker.isSeeking && !self.seekInFlight {
+        if self.totalDuration.isFinite, self.totalDuration > 0, currentTime.isFinite {
+          let nextProgress = min(max(currentTime / self.totalDuration, 0), 1)
+          if abs(nextProgress - self.progressTracker.progress) > 0.0005 {
+            self.progressTracker.progress = nextProgress
+          }
+        } else if self.progressTracker.progress != 0.0 {
+          self.progressTracker.progress = 0.0
+        }
 
-      self.currentTimeString = timeString(for: currentTime)
+        let formattedTime = timeString(for: currentTime.isFinite ? currentTime : 0)
+        if self.progressTracker.currentTimeString != formattedTime {
+          self.progressTracker.currentTimeString = formattedTime
+        }
+      }
 
       self.persistProgressThrottled()
 
@@ -1319,8 +1393,15 @@ class PlayerViewModel: ObservableObject {
       if !self.isCrossfading, self.queuedNextItem == nil,
         self.shouldAdvanceToNextTrack(currentTime: currentTime)
       {
-        self.nextSong()
-        UserDefaultsManager.removeObject(key: UserDefaultsKeys.nowPlayingProgress)
+        if self.sleepTimerEndOfTrack {
+          self.sleepTimerEndOfTrack = false
+          self.progressTracker.sleepTimerLabel = nil
+          self.pause()
+          OrfeoToastCenter.shared.show("Temporizador: pista finalizada", icon: "moon.zzz.fill")
+        } else {
+          self.nextSong()
+          UserDefaultsManager.removeObject(key: UserDefaultsKeys.nowPlayingProgress)
+        }
       }
     }
   }
@@ -1466,6 +1547,9 @@ class PlayerViewModel: ObservableObject {
       player?.volume = playbackVolume
     }
     player?.play()
+    if playbackSpeed != 1.0 {
+      player?.rate = playbackSpeed
+    }
 
     self.isFinished = false
     self.isPlaying = true
@@ -1475,7 +1559,7 @@ class PlayerViewModel: ObservableObject {
       stallRetryCount = 0
     }
     self.isMediaLoading = false
-    self.updateNowPlayingInfo(progress: self.progress, rate: 1.0)
+    self.updateNowPlayingInfo(progress: self.progress, rate: playbackSpeed)
     MPNowPlayingInfoCenter.default().playbackState = .playing
   }
 
@@ -1506,19 +1590,106 @@ class PlayerViewModel: ObservableObject {
 
     cancelCrossfade()
 
-    self.progress = progress
+    let clamped = progress.isFinite ? min(max(progress, 0), 1) : 0
+    let targetSeconds = (totalDuration.isFinite && totalDuration > 0) ? clamped * totalDuration : 0
+
+    self.seekInFlight = true
+    self.progressTracker.progress = clamped
+    self.progressTracker.currentTimeString = timeString(for: targetSeconds)
     self.persistProgressThrottled(force: true)
 
     let newTime = CMTime(
-      seconds: progress * totalDuration, preferredTimescale: CMTimeScale(NSEC_PER_SEC))
+      seconds: targetSeconds, preferredTimescale: CMTimeScale(NSEC_PER_SEC))
 
-    player?.seek(to: newTime)
+    player?.seek(to: newTime, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+      DispatchQueue.main.async {
+        self?.seekInFlight = false
+      }
+    }
 
-    self.updateNowPlayingInfo(progress: progress, rate: 1.0)
+    self.updateNowPlayingInfo(progress: clamped, rate: isPlaying ? playbackSpeed : 0.0)
 
     if isLRCLIBEnabled {
-      self.updateCurrentLyricsLine(currentTime: progress * totalDuration)
+      self.updateCurrentLyricsLine(currentTime: targetSeconds)
     }
+  }
+
+  func setPlaybackSpeed(_ speed: Float) {
+    let clamped = min(max(speed, 0.5), 2.0)
+    playbackSpeed = clamped
+    if isPlaying {
+      player?.rate = clamped
+      updateNowPlayingInfo(progress: progress, rate: clamped)
+    }
+    OrfeoHaptics.selection()
+  }
+
+  func setSleepTimer(minutes: Int) {
+    cancelSleepTimer(silent: true)
+    guard minutes > 0 else { return }
+    sleepTimerEndOfTrack = false
+    sleepTimerEndDate = Date().addingTimeInterval(TimeInterval(minutes * 60))
+    updateSleepTimerLabel()
+    sleepCountdownTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+      self?.tickSleepTimer()
+    }
+    OrfeoHaptics.selection()
+    OrfeoToastCenter.shared.show("Temporizador: \(minutes) min", icon: "moon.zzz.fill")
+  }
+
+  func setSleepTimerEndOfTrack() {
+    cancelSleepTimer(silent: true)
+    sleepTimerEndOfTrack = true
+    sleepTimerEndDate = nil
+    progressTracker.sleepTimerLabel = "Fin de pista"
+    OrfeoHaptics.selection()
+    OrfeoToastCenter.shared.show("Se detendrá al terminar esta pista", icon: "moon.zzz.fill")
+  }
+
+  func cancelSleepTimer(silent: Bool = false) {
+    sleepCountdownTimer?.invalidate()
+    sleepCountdownTimer = nil
+    sleepTimerEndDate = nil
+    sleepTimerEndOfTrack = false
+    progressTracker.sleepTimerLabel = nil
+    if !silent {
+      OrfeoHaptics.light()
+      OrfeoToastCenter.shared.show("Temporizador desactivado", icon: "moon.zzz")
+    }
+  }
+
+  private func tickSleepTimer() {
+    guard let end = sleepTimerEndDate else {
+      sleepCountdownTimer?.invalidate()
+      sleepCountdownTimer = nil
+      return
+    }
+    let remaining = end.timeIntervalSinceNow
+    if remaining <= 0 {
+      sleepCountdownTimer?.invalidate()
+      sleepCountdownTimer = nil
+      sleepTimerEndDate = nil
+      progressTracker.sleepTimerLabel = nil
+      pause()
+      player?.volume = playbackVolume
+      OrfeoToastCenter.shared.show("Temporizador finalizado", icon: "moon.zzz.fill")
+      return
+    }
+    if remaining <= 3.0, isPlaying {
+      player?.volume = playbackVolume * Float(max(0.15, remaining / 3.0))
+    }
+    updateSleepTimerLabel()
+  }
+
+  private func updateSleepTimerLabel() {
+    guard let end = sleepTimerEndDate else {
+      progressTracker.sleepTimerLabel = sleepTimerEndOfTrack ? "Fin de pista" : nil
+      return
+    }
+    let secs = max(0, Int(ceil(end.timeIntervalSinceNow)))
+    let mins = secs / 60
+    let rem = secs % 60
+    progressTracker.sleepTimerLabel = String(format: "%d:%02d", mins, rem)
   }
 
   func setPlaybackMode() {
@@ -2025,6 +2196,7 @@ class PlayerViewModel: ObservableObject {
   }
 
   func destroyPlayerAndQueue() {
+    self.cancelSleepTimer(silent: true)
     self.cancelCrossfade()
     self.removePlayerItemObservers()
     self.playerItemObservation?.cancel()

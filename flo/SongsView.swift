@@ -5,17 +5,22 @@
 //  Created by rizaldy on 17/11/24.
 //
 
-import NukeUI
 import SwiftUI
 
 struct SongsView: View {
   @EnvironmentObject private var viewModel: AlbumViewModel
-  @EnvironmentObject private var playerViewModel: PlayerViewModel
   @EnvironmentObject private var downloadViewModel: DownloadViewModel
+  private let playerViewModel = PlayerViewModel.shared
+  @StateObject private var trackObserver = NowPlayingTrackObserver()
+
   @AppStorage(UserDefaultsKeys.orfeoAccentPreset) private var accentPreset = "gold"
   @AppStorage(UserDefaultsKeys.orfeoBackgroundStyle) private var backgroundStyle = "obsidian"
 
   @State private var searchSong = ""
+  @State private var displayedSongs: [Song] = []
+  @State private var searchDebounceTask: Task<Void, Never>?
+  @State private var downloadedMediaIds: Set<String> = []
+
   @State private var songForNewPlaylist: Song?
   @State private var newPlaylistName = ""
   @State private var songToDelete: Song?
@@ -23,21 +28,42 @@ struct SongsView: View {
   @State private var missingSongsCount: Int = 0
   @State private var alreadyDownloadedCount: Int = 0
 
-  var filteredSongs: [Song] {
-    if searchSong.isEmpty {
-      return viewModel.songs
+  private func recomputeFilteredSongs(query: String? = nil) {
+    let q = (query ?? searchSong).trimmingCharacters(in: .whitespacesAndNewlines)
+    if q.isEmpty {
+      displayedSongs = viewModel.songs
     } else {
-      return viewModel.songs.filter { song in
-        song.title.localizedCaseInsensitiveContains(searchSong)
-          || song.artist.localizedCaseInsensitiveContains(searchSong)
+      displayedSongs = viewModel.songs.filter { song in
+        song.title.localizedCaseInsensitiveContains(q)
+          || song.artist.localizedCaseInsensitiveContains(q)
+          || song.albumName.localizedCaseInsensitiveContains(q)
       }
     }
   }
 
+  private func scheduleFilterUpdate(for text: String) {
+    searchDebounceTask?.cancel()
+    if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+      recomputeFilteredSongs(query: "")
+      return
+    }
+    searchDebounceTask = Task { @MainActor in
+      try? await Task.sleep(nanoseconds: 120_000_000)
+      guard !Task.isCancelled else { return }
+      recomputeFilteredSongs(query: text)
+    }
+  }
+
+  private func refreshDownloadedIds() {
+    downloadedMediaIds = AlbumService.shared.getDownloadedMediaIdSet()
+  }
+
   private func playAll(shuffled: Bool) {
-    guard !filteredSongs.isEmpty else { return }
-    var playlist = Playlist(name: "All Tracks")
-    playlist.songs = filteredSongs
+    let target = displayedSongs
+    guard !target.isEmpty else { return }
+    OrfeoHaptics.light()
+    var playlist = Playlist(name: searchSong.isEmpty ? "All Tracks" : "Búsqueda: \(searchSong)")
+    playlist.songs = target
     if shuffled {
       playerViewModel.shuffleItem(item: playlist, isFromLocal: false)
     } else {
@@ -46,24 +72,26 @@ struct SongsView: View {
   }
 
   private func prepareMissingDownload() {
-    let downloadedSet = AlbumService.shared.getDownloadedMediaIdSet()
-    let missing = filteredSongs.filter { !downloadedSet.contains($0.id) }
+    refreshDownloadedIds()
+    let missing = displayedSongs.filter { !downloadedMediaIds.contains($0.id) }
     missingSongsCount = missing.count
-    alreadyDownloadedCount = filteredSongs.count - missing.count
+    alreadyDownloadedCount = displayedSongs.count - missing.count
     showDownloadAllConfirm = true
   }
 
   private func downloadMissingFiltered() {
-    let downloadedSet = AlbumService.shared.getDownloadedMediaIdSet()
-    let missing = filteredSongs.filter { !downloadedSet.contains($0.id) }
+    refreshDownloadedIds()
+    let missing = displayedSongs.filter { !downloadedMediaIds.contains($0.id) }
     guard !missing.isEmpty else { return }
     downloadViewModel.addBatchItems(songs: missing)
+    OrfeoHaptics.success()
+    OrfeoToastCenter.shared.show("Descargando \(missing.count) canciones", icon: "arrow.down.circle.fill")
   }
 
   @ViewBuilder
   private func songActionsMenuContent(for song: Song) -> some View {
     QueueMenuButtons(
-      player: playerViewModel, song: song, contextName: "All Tracks",
+      player: playerViewModel, song: song, contextName: "Canciones",
       isFromLocal: false)
 
     Divider()
@@ -99,6 +127,8 @@ struct SongsView: View {
         name: song.albumName.isEmpty ? "Canciones" : song.albumName
       )
       downloadViewModel.addIndividualItem(album: dummyAlbum, song: song)
+      OrfeoHaptics.success()
+      OrfeoToastCenter.shared.show("Agregada a descargas", icon: "arrow.down.circle.fill")
     } label: {
       Label("Descargar", systemImage: "arrow.down.circle")
     }
@@ -113,31 +143,15 @@ struct SongsView: View {
   }
 
   @ViewBuilder
-  private func songRow(for song: Song, accent: Color, surface: Color) -> some View {
-    let isCurrent = playerViewModel.nowPlaying.id == song.id
+  private func songRow(for song: Song, idx: Int, accent: Color, surface: Color) -> some View {
+    let isCurrent = trackObserver.currentSongId == song.id
+    let coverPath = viewModel.getAlbumCoverArt(
+      id: song.albumId, artistName: song.artist, albumName: song.albumName)
+    let isDown = downloadedMediaIds.contains(song.id)
+    let dlItem = downloadViewModel.downloadItem(for: song.id)
+
     HStack(spacing: 10) {
-      let coverPath = viewModel.getAlbumCoverArt(
-        id: song.albumId, artistName: song.artist, albumName: song.albumName)
-      Group {
-        if let localImg = UIImage(contentsOfFile: coverPath) {
-          Image(uiImage: localImg)
-            .resizable()
-            .aspectRatio(contentMode: .fill)
-        } else {
-          LazyImage(url: URL(string: coverPath)) { state in
-            if let image = state.image {
-              image
-                .resizable()
-                .aspectRatio(contentMode: .fill)
-            } else {
-              RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(surface)
-            }
-          }
-        }
-      }
-      .frame(width: 44, height: 44)
-      .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+      OrfeoArtworkView(pathOrUrl: coverPath, size: 44, cornerRadius: 8)
 
       VStack(alignment: .leading, spacing: 2) {
         HStack(alignment: .center, spacing: 5) {
@@ -162,13 +176,16 @@ struct SongsView: View {
 
       Spacer(minLength: 6)
 
+      TrackDownloadBadge(isDownloaded: isDown, downloadItem: dlItem, accent: accent)
+
       if isCurrent {
-        Image(systemName: playerViewModel.isPlaying ? "waveform" : "pause.fill")
+        Image(systemName: trackObserver.isPlaying ? "waveform" : "pause.fill")
           .font(.system(size: 12, weight: .semibold))
           .foregroundColor(accent)
       } else {
         Text(timeString(for: song.duration))
           .customFont(.caption2)
+          .monospacedDigit()
           .foregroundColor(Color(red: 0.50, green: 0.48, blue: 0.44))
       }
 
@@ -194,14 +211,24 @@ struct SongsView: View {
     )
     .padding(.horizontal, 6)
     .contentShape(Rectangle())
+    .spotifySwipeActions(
+      onQueue: {
+        playerViewModel.playNext(song: song, contextName: "Canciones", isFromLocal: false)
+        OrfeoToastCenter.shared.show("Siguiente: \(song.title)", icon: "text.badge.plus")
+      },
+      onSecondary: {
+        AlbumService.shared.starSong(songId: song.id) { _ in }
+        OrfeoHaptics.success()
+        OrfeoToastCenter.shared.show("Favorita: \(song.title)", icon: "heart.fill")
+      },
+      secondaryIcon: "heart.fill"
+    )
     .onTapGesture {
       UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-      guard let selectedSongIdx = viewModel.songs.firstIndex(where: { $0.id == song.id }) else {
-        return
-      }
-      var playlist = Playlist(name: "\"All Tracks\"")
-      playlist.songs = viewModel.songs
-      playerViewModel.playBySong(idx: selectedSongIdx, item: playlist, isFromLocal: false)
+      OrfeoHaptics.light()
+      var playlist = Playlist(name: searchSong.isEmpty ? "Canciones" : "Búsqueda: \(searchSong)")
+      playlist.songs = displayedSongs
+      playerViewModel.playBySong(idx: idx, item: playlist, isFromLocal: false)
     }
     .contextMenu {
       songActionsMenuContent(for: song)
@@ -211,7 +238,7 @@ struct SongsView: View {
 
   @ViewBuilder
   private func headerActionsBar(accent: Color, surface: Color) -> some View {
-    if !filteredSongs.isEmpty {
+    if !displayedSongs.isEmpty {
       HStack(spacing: 8) {
         Button {
           playAll(shuffled: false)
@@ -281,22 +308,35 @@ struct SongsView: View {
       LazyVStack(spacing: 2) {
         headerActionsBar(accent: accent, surface: surface)
 
-        ForEach(filteredSongs, id: \.id) { song in
-          songRow(for: song, accent: accent, surface: surface)
+        ForEach(Array(displayedSongs.enumerated()), id: \.element.id) { idx, song in
+          songRow(for: song, idx: idx, accent: accent, surface: surface)
         }
       }
       .padding(.top, 4)
-      .padding(.bottom, playerContentBottomPadding(viewModel: playerViewModel, iPhoneActive: 110, iPhoneInactive: 20))
-      .catalystAwareNavigationTitle("Songs")
+      .playerBottomPadding(active: 110, inactive: 20)
+      .catalystAwareNavigationTitle("Canciones")
       .onAppear {
+        recomputeFilteredSongs()
+        refreshDownloadedIds()
         if viewModel.playlists.isEmpty {
           viewModel.getPlaylists()
         }
       }
+      .onChange(of: searchSong) { newText in
+        scheduleFilterUpdate(for: newText)
+      }
+      .onChange(of: viewModel.songs.count) { _ in
+        recomputeFilteredSongs()
+      }
+      .onChange(of: downloadViewModel.downloadItems.count) { _ in
+        refreshDownloadedIds()
+      }
       .refreshable {
         await viewModel.refreshAllSongs()
+        recomputeFilteredSongs()
+        refreshDownloadedIds()
       }
-      .catalystAwareSearch(text: $searchSong, prompt: "Buscar canción o artista")
+      .catalystAwareSearch(text: $searchSong, prompt: "Buscar canción, artista o álbum")
     }
     .background(OrfeoTheme.backgroundColor(for: backgroundStyle).ignoresSafeArea())
     .alert("Nueva Playlist", isPresented: Binding(
@@ -345,7 +385,7 @@ struct SongsView: View {
       Button(missingSongsCount > 0 ? "Cancelar" : "OK", role: .cancel) {}
     } message: {
       if missingSongsCount == 0 {
-        Text("Todas las \(filteredSongs.count) canciones ya están descargadas en tu iPhone.")
+        Text("Todas las \(displayedSongs.count) canciones ya están descargadas en tu iPhone.")
       } else if alreadyDownloadedCount > 0 {
         Text("Ya tienes \(alreadyDownloadedCount) descargadas. Se bajarán solo las \(missingSongsCount) faltantes.")
       } else {

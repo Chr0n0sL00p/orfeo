@@ -9,6 +9,138 @@ import NukeUI
 import SwiftUI
 import UIKit
 
+private struct PlayerScrubberSection: View {
+  @ObservedObject var viewModel: PlayerViewModel
+  @ObservedObject var tracker: PlaybackProgressTracker
+  let accent: Color
+
+  @State private var scrubbingProgress: Double? = nil
+  @State private var showRemainingTime: Bool = false
+
+  private var audioQualityBadgeText: String {
+    if viewModel.isLiveRadio {
+      return "EN VIVO"
+    }
+    let ext = (viewModel.nowPlaying.suffix ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    let rawRate = Int(viewModel.nowPlaying.bitRate)
+    if viewModel.isPlayFromSource {
+      if ext.lowercased() == "flac" || ext.lowercased() == "alac" || ext.lowercased() == "wav" {
+        return rawRate > 0 ? "\(ext.uppercased()) · LOSSLESS · \(rawRate) KBPS" : "\(ext.uppercased()) · LOSSLESS"
+      }
+      if !ext.isEmpty {
+        return rawRate > 0 ? "\(ext.uppercased()) · \(rawRate) KBPS" : ext.uppercased()
+      }
+      return rawRate > 0 ? "ORIGINAL · \(rawRate) KBPS" : "ORIGINAL"
+    }
+    return "\(TranscodingSettings.targetFormat.uppercased()) · \(UserDefaultsManager.maxBitRate) KBPS"
+  }
+
+  private var displayedElapsed: String {
+    if viewModel.isLiveRadio { return "" }
+    if let p = scrubbingProgress, viewModel.nowPlaying.duration.isFinite, viewModel.nowPlaying.duration > 0 {
+      return timeString(for: p * viewModel.nowPlaying.duration)
+    }
+    return tracker.currentTimeString
+  }
+
+  private var displayedTrailing: String {
+    if viewModel.isLiveRadio { return "" }
+    if showRemainingTime, viewModel.nowPlaying.duration.isFinite, viewModel.nowPlaying.duration > 0 {
+      let curProg = scrubbingProgress ?? tracker.progress
+      let remaining = max(0, viewModel.nowPlaying.duration * (1.0 - curProg))
+      return "-\(timeString(for: remaining))"
+    }
+    return tracker.totalTimeString
+  }
+
+  var body: some View {
+    VStack(spacing: 4) {
+      if viewModel.isLiveRadio {
+        GeometryReader { geometry in
+          ZStack(alignment: .leading) {
+            Capsule()
+              .fill(Color.white.opacity(0.22))
+              .frame(height: 5)
+            Capsule()
+              .fill(accent)
+              .frame(width: geometry.size.width, height: 5)
+          }
+        }
+        .frame(height: 28)
+      } else {
+        PlayerCustomSlider(
+          isMediaLoading: viewModel.isMediaLoading,
+          isSeeking: $viewModel.progressTracker.isSeeking,
+          value: $viewModel.progressTracker.progress,
+          accentColor: accent,
+          onSeekingProgressChanged: { p in
+            scrubbingProgress = p
+          },
+          range: 0...1
+        ) { newValue in
+          scrubbingProgress = nil
+          viewModel.seek(to: newValue)
+        }
+      }
+
+      HStack {
+        Text(displayedElapsed)
+          .foregroundColor(.white.opacity(0.85))
+          .customFont(.caption2)
+          .monospacedDigit()
+          .frame(width: 58, alignment: .leading)
+
+        Spacer()
+
+        Text(audioQualityBadgeText)
+          .font(.system(size: 9.5, weight: .bold))
+          .tracking(0.5)
+          .foregroundColor(viewModel.isPlayFromSource ? accent : .white.opacity(0.82))
+          .padding(.horizontal, 8)
+          .padding(.vertical, 3)
+          .background(Color.white.opacity(0.08))
+          .clipShape(Capsule())
+
+        Spacer()
+
+        Button {
+          OrfeoHaptics.light()
+          showRemainingTime.toggle()
+        } label: {
+          Text(displayedTrailing)
+            .foregroundColor(.white.opacity(0.85))
+            .customFont(.caption2)
+            .monospacedDigit()
+            .frame(width: 58, alignment: .trailing)
+        }
+        .buttonStyle(.plain)
+      }
+    }
+  }
+}
+
+private struct PlayerSleepBadge: View {
+  @ObservedObject var tracker: PlaybackProgressTracker
+  let accent: Color
+
+  var body: some View {
+    if let label = tracker.sleepTimerLabel {
+      HStack(spacing: 4) {
+        Image(systemName: "moon.zzz.fill")
+          .font(.system(size: 10, weight: .semibold))
+        Text(label)
+          .font(.system(size: 10.5, weight: .semibold))
+          .monospacedDigit()
+      }
+      .foregroundColor(accent)
+      .padding(.horizontal, 8)
+      .padding(.vertical, 4)
+      .background(accent.opacity(0.14))
+      .clipShape(Capsule())
+    }
+  }
+}
+
 struct PlayerView: View {
   @Binding var isExpanded: Bool
 
@@ -17,10 +149,13 @@ struct PlayerView: View {
   var onOpenLibraryDestination: ((LibraryDestination) -> Void)?
 
   @EnvironmentObject var downloadViewModel: DownloadViewModel
+  @AppStorage(UserDefaultsKeys.orfeoAccentPreset) private var accentPreset = "gold"
 
   @State private var offset = CGSize.zero
-  @State private var isDragging = false
+  @State private var artworkSwipeX: CGFloat = 0
+  @State private var artworkSwipeHapticFired: Bool = false
 
+  @State private var ambientPalette: AmbientPalette = .fallback
   @State private var showQueue = false
   @State private var showOptionsSheet = false
   @State private var showNewPlaylistAlert = false
@@ -30,23 +165,38 @@ struct PlayerView: View {
 
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
+  private var accent: Color {
+    OrfeoTheme.accentColor(for: accentPreset)
+  }
+
+  private func refreshAmbientPalette() {
+    guard isExpanded || UserDefaultsManager.playerBackground == PlayerBackground.translucent else { return }
+    let coverPath = viewModel.getAlbumCoverArt()
+    ArtworkColorExtractor.shared.extractPalette(for: coverPath) { palette in
+      withAnimation(.easeInOut(duration: 0.55)) {
+        ambientPalette = palette
+      }
+    }
+  }
+
   var body: some View {
     GeometryReader { proxy in
       let size = proxy.size
       let topSafeInset = max(proxy.safeAreaInsets.top, windowTopSafeInset)
       let bottomSafeInset = proxy.safeAreaInsets.bottom
+      let dragProgress = min(max(offset.height / max(size.height * 0.45, 1), 0), 1)
+      let cornerRadius: CGFloat = offset.height > 2 ? 28 : 0
       let imageSize: CGFloat = {
         guard size.width.isFinite, size.width > 0 else { return 0 }
         if horizontalSizeClass == .regular {
           return min(400, size.width * 0.4)
         } else {
-          // Compact / narrow window (iPad vertical / Slide Over): clamp to available width
           return max(0, min(340, size.width - 40))
         }
       }()
+
       ZStack {
         playerBackground()
-          .offset(y: offset.height)
 
         ZStack {
           if showQueue {
@@ -104,32 +254,53 @@ struct PlayerView: View {
             }
           }
         }
-        // Same spring as the lyrics screen so open/close match its feel.
-        .animation(.spring(duration: 0.3), value: showQueue)
-        .offset(y: offset.height)
+        .animation(.spring(response: 0.34, dampingFraction: 0.86), value: showQueue)
         .onAppear {
-          albumViewModel.getArtists()
-          albumViewModel.fetchAlbums()
+          if isExpanded {
+            refreshAmbientPalette()
+          }
+          if albumViewModel.artists.isEmpty { albumViewModel.getArtists() }
+          if albumViewModel.albums.isEmpty { albumViewModel.fetchAlbums() }
         }
-        .gesture(
-          DragGesture()
-            .onChanged { gesture in
-              if !viewModel.isLyricsMode {
-                if gesture.translation.height > 0 {
-                  offset = gesture.translation
-                  isDragging = true
-                }
-              }
-            }
-            .onEnded { _ in
-              if offset.height > size.height / 3 {
-                isExpanded = false
-              }
-              offset = .zero
-              isDragging = false
-            }
-        )
+        .onChange(of: isExpanded) { expanded in
+          if expanded {
+            refreshAmbientPalette()
+          }
+        }
+        .onChange(of: viewModel.nowPlaying.id) { _ in
+          if isExpanded {
+            refreshAmbientPalette()
+          }
+        }
       }
+      .clipShape(TopRoundedRectangle(cornerRadius: cornerRadius))
+      .offset(y: max(0, offset.height))
+      .scaleEffect(1.0 - dragProgress * 0.04, anchor: .bottom)
+      .gesture(
+        DragGesture(minimumDistance: 16)
+          .onChanged { gesture in
+            guard !viewModel.isLyricsMode, !showQueue else { return }
+            let dy = gesture.translation.height
+            let dx = gesture.translation.width
+            if dy > 0 && abs(dy) > abs(dx) * 1.15 {
+              offset = CGSize(width: 0, height: dy)
+            }
+          }
+          .onEnded { gesture in
+            let predicted = gesture.predictedEndTranslation.height
+            if offset.height > 110 || predicted > 220 {
+              OrfeoHaptics.light()
+              withAnimation(.spring(response: 0.34, dampingFraction: 0.88)) {
+                isExpanded = false
+                offset = .zero
+              }
+            } else {
+              withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+                offset = .zero
+              }
+            }
+          }
+      )
       .foregroundColor(.white)
       .overlay(alignment: .topTrailing) {
         if !showQueue && !viewModel.isLyricsMode {
@@ -156,7 +327,7 @@ struct PlayerView: View {
 
   private var currentNowPlayingSong: Song? {
     guard let id = viewModel.nowPlaying.id, !id.isEmpty else { return nil }
-    if let match = albumViewModel.songs.first(where: { $0.id == id }) {
+    if let match = albumViewModel.song(withId: id) {
       return match
     }
     return Song(
@@ -186,6 +357,7 @@ struct PlayerView: View {
       // Top bar: chevron.down | context/album title | ...
       HStack {
         Button {
+          OrfeoHaptics.light()
           isExpanded = false
         } label: {
           Image(systemName: "chevron.down")
@@ -197,18 +369,25 @@ struct PlayerView: View {
 
         Spacer()
 
-        Text(
-          (viewModel.nowPlaying.contextName?.isEmpty == false
-            ? viewModel.nowPlaying.contextName
-            : viewModel.nowPlaying.albumName) ?? "Reproduciendo"
-        )
-        .font(.caption.weight(.semibold))
-        .foregroundColor(.white.opacity(0.9))
-        .lineLimit(1)
+        VStack(spacing: 2) {
+          Text("REPRODUCIENDO DESDE")
+            .font(.system(size: 9.5, weight: .bold))
+            .tracking(1.1)
+            .foregroundColor(.white.opacity(0.6))
+          Text(
+            (viewModel.nowPlaying.contextName?.isEmpty == false
+              ? viewModel.nowPlaying.contextName
+              : viewModel.nowPlaying.albumName) ?? "Tu Biblioteca"
+          )
+          .font(.caption.weight(.semibold))
+          .foregroundColor(.white.opacity(0.95))
+          .lineLimit(1)
+        }
 
         Spacer()
 
         Button {
+          OrfeoHaptics.light()
           showOptionsSheet = true
         } label: {
           Image(systemName: "ellipsis")
@@ -229,7 +408,7 @@ struct PlayerView: View {
 
       Spacer(minLength: 12)
 
-      // Track Info Row: Left-aligned Title & Artist + Trailing +/Like button
+      // Track Info Row: Left-aligned Title & Artist + Trailing Favorite button
       HStack(alignment: .center, spacing: 12) {
         VStack(alignment: .leading, spacing: 4) {
           nowPlayingTrackLabel
@@ -238,60 +417,31 @@ struct PlayerView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
 
         Button {
+          OrfeoHaptics.selection()
           viewModel.toggleStar()
+          OrfeoToastCenter.shared.show(
+            viewModel.isStarred ? "Agregada a Tus me gusta" : "Quitada de Tus me gusta",
+            icon: viewModel.isStarred ? "heart.fill" : "heart.slash"
+          )
         } label: {
-          Image(systemName: viewModel.isStarred ? "checkmark.circle.fill" : "plus.circle")
-            .font(.system(size: 26))
-            .foregroundColor(.white)
+          Image(systemName: viewModel.isStarred ? "heart.fill" : "heart")
+            .font(.system(size: 25, weight: .semibold))
+            .foregroundColor(viewModel.isStarred ? accent : .white.opacity(0.9))
+            .scaleEffect(viewModel.isStarred ? 1.08 : 1.0)
+            .animation(.spring(response: 0.28, dampingFraction: 0.55), value: viewModel.isStarred)
         }
         .disabled(viewModel.isLiveRadio)
         .opacity(viewModel.isLiveRadio ? 0.4 : 1)
       }
       .padding(.horizontal, 24)
-      .padding(.bottom, 14)
+      .padding(.bottom, 12)
 
-      // Progress Slider + Time & Format
-      VStack(spacing: 4) {
-        if viewModel.isLiveRadio {
-          liveProgressBar()
-        } else {
-          PlayerCustomSlider(
-            isMediaLoading: viewModel.isMediaLoading,
-            isSeeking: $viewModel.isSeeking, value: $viewModel.progress, range: 0...1
-          ) { newValue in
-            viewModel.seek(to: newValue)
-          }
-        }
-
-        HStack {
-          Text(viewModel.isLiveRadio ? "" : viewModel.currentTimeString)
-            .foregroundColor(.white.opacity(0.85))
-            .customFont(.caption2)
-            .frame(width: 60, alignment: .leading)
-
-          Spacer()
-
-          Text(
-            viewModel.isLiveRadio
-              ? "LIVE"
-              : (viewModel.isPlayFromSource
-                ? "\(viewModel.nowPlaying.suffix ?? "")   \(viewModel.nowPlaying.bitRate.description)"
-                : "\(TranscodingSettings.targetFormat)   \(UserDefaultsManager.maxBitRate)")
-          )
-          .foregroundColor(.white.opacity(0.85))
-          .customFont(.caption2)
-          .fontWeight(.bold)
-          .textCase(.uppercase)
-          .frame(maxWidth: .infinity, alignment: .center)
-
-          Spacer()
-
-          Text(viewModel.isLiveRadio ? "" : viewModel.totalTimeString)
-            .foregroundColor(.white.opacity(0.85))
-            .customFont(.caption2)
-            .frame(width: 60, alignment: .trailing)
-        }
-      }
+      // Isolated Scrubber + Time & Quality Badge (never re-renders parent PlayerView)
+      PlayerScrubberSection(
+        viewModel: viewModel,
+        tracker: viewModel.progressTracker,
+        accent: accent
+      )
       .padding(.horizontal, 24)
       .padding(.bottom, 14)
 
@@ -300,12 +450,13 @@ struct PlayerView: View {
         HStack {
           Spacer()
           Button {
+            OrfeoHaptics.light()
             viewModel.isPlaying ? viewModel.pause() : viewModel.play()
           } label: {
             Image(systemName: viewModel.isPlaying ? "pause.fill" : "play.fill")
               .font(.system(size: 28, weight: .bold))
               .foregroundColor(.black)
-              .frame(width: 64, height: 64)
+              .frame(width: 66, height: 66)
               .background(.white)
               .clipShape(Circle())
           }
@@ -316,57 +467,66 @@ struct PlayerView: View {
       } else {
         HStack {
           Button {
+            OrfeoHaptics.selection()
             viewModel.shuffleCurrentQueue()
           } label: {
             Image(systemName: "shuffle")
-              .font(.title3)
-              .foregroundColor(viewModel.isShuffling ? .white : .white.opacity(0.55))
+              .font(.title3.weight(.semibold))
+              .foregroundColor(viewModel.isShuffling ? accent : .white.opacity(0.6))
           }
           .frame(width: 44, height: 44)
 
           Spacer()
 
           Button {
+            OrfeoHaptics.light()
             viewModel.prevSong()
           } label: {
             Image(systemName: "backward.fill")
               .font(.title)
               .foregroundColor(.white)
           }
+          .frame(width: 48, height: 48)
 
           Spacer()
 
           Button {
+            OrfeoHaptics.light()
             viewModel.isPlaying ? viewModel.pause() : viewModel.play()
           } label: {
             Image(systemName: viewModel.isPlaying ? "pause.fill" : "play.fill")
               .font(.system(size: 28, weight: .bold))
               .foregroundColor(.black)
-              .frame(width: 64, height: 64)
+              .frame(width: 66, height: 66)
               .background(viewModel.isMediaLoading ? Color.white.opacity(0.6) : .white)
               .clipShape(Circle())
+              .scaleEffect(viewModel.isPlaying ? 1.0 : 0.96)
+              .animation(.spring(response: 0.25, dampingFraction: 0.7), value: viewModel.isPlaying)
           }
           .disabled(viewModel.isMediaLoading)
 
           Spacer()
 
           Button {
+            OrfeoHaptics.light()
             viewModel.nextSong()
           } label: {
             Image(systemName: "forward.fill")
               .font(.title)
               .foregroundColor(.white)
           }
+          .frame(width: 48, height: 48)
 
           Spacer()
 
           Button {
+            OrfeoHaptics.selection()
             viewModel.setPlaybackMode()
           } label: {
             Image(systemName: viewModel.playbackMode == PlaybackMode.repeatOnce ? "repeat.1" : "repeat")
-              .font(.title3)
+              .font(.title3.weight(.semibold))
               .foregroundColor(
-                viewModel.playbackMode == PlaybackMode.defaultPlayback ? .white.opacity(0.55) : .white
+                viewModel.playbackMode == PlaybackMode.defaultPlayback ? .white.opacity(0.6) : accent
               )
           }
           .frame(width: 44, height: 44)
@@ -375,7 +535,7 @@ struct PlayerView: View {
         .padding(.bottom, 16)
       }
 
-      // Bottom Utility Bar: AirPlay (left) | Lyrics + Queue (right)
+      // Bottom Utility Bar: AirPlay + Sleep Timer / Speed | Lyrics + Queue
       bottomControlBar(showQueue: $showQueue)
         .padding(.horizontal, 20)
         .padding(.bottom, max(bottomSafeInset, 14))
@@ -421,7 +581,7 @@ struct PlayerView: View {
       List {
         Section {
           HStack(spacing: 12) {
-            albumCoverArt(imageSize: 48)
+            OrfeoArtworkView(pathOrUrl: viewModel.getAlbumCoverArt(), size: 48, cornerRadius: 8)
             VStack(alignment: .leading, spacing: 2) {
               Text(viewModel.nowPlaying.songName ?? "")
                 .font(.headline)
@@ -435,12 +595,12 @@ struct PlayerView: View {
           .listRowBackground(Color.clear)
         }
 
-        Section {
+        Section("Acciones") {
           Button {
             showOptionsSheet = false
             viewModel.toggleLyricsMode()
           } label: {
-            Label("Letras", systemImage: "quote.bubble")
+            Label("Letras sincronizadas", systemImage: "quote.bubble")
           }
           .disabled(viewModel.isLiveRadio || (viewModel.lyrics.isEmpty && viewModel.lyricsError != nil))
 
@@ -457,9 +617,31 @@ struct PlayerView: View {
           if let song = currentNowPlayingSong {
             Button {
               showOptionsSheet = false
+              OrfeoHaptics.light()
+              viewModel.appendToQueue(song: song, contextName: viewModel.nowPlaying.albumName ?? "Cola")
+              OrfeoToastCenter.shared.show("Agregada a la cola", icon: "text.badge.plus")
+            } label: {
+              Label("Agregar a la cola", systemImage: "text.badge.plus")
+            }
+
+            Button {
+              showOptionsSheet = false
               albumViewModel.startMix(from: song, playerViewModel: viewModel)
             } label: {
               Label("Hacer un Mix", systemImage: "sparkles")
+            }
+
+            Button {
+              showOptionsSheet = false
+              let dummyAlbum = Album(
+                id: song.albumId.isEmpty ? song.id : song.albumId,
+                name: song.albumName.isEmpty ? "Canciones" : song.albumName
+              )
+              downloadViewModel.addIndividualItem(album: dummyAlbum, song: song)
+              OrfeoHaptics.success()
+              OrfeoToastCenter.shared.show("Descarga iniciada", icon: "arrow.down.circle.fill")
+            } label: {
+              Label("Descargar canción", systemImage: "arrow.down.circle")
             }
 
             Button {
@@ -484,14 +666,95 @@ struct PlayerView: View {
             }
           }
 
+          if let album = albumViewModel.albumForNavigation(
+            id: viewModel.nowPlaying.albumId ?? "",
+            name: viewModel.nowPlaying.albumName ?? "",
+            artist: viewModel.nowPlaying.artistName ?? ""
+          ) {
+            Button {
+              showOptionsSheet = false
+              onOpenLibraryDestination?(.album(id: album.id, name: album.name, artist: album.albumArtist))
+            } label: {
+              Label("Ir al álbum", systemImage: "square.grid.2x2")
+            }
+          }
+
+          if let artist = albumViewModel.artistForNavigation(name: viewModel.nowPlaying.artistName ?? "") {
+            Button {
+              showOptionsSheet = false
+              onOpenLibraryDestination?(.artist(id: artist.id, name: artist.name))
+            } label: {
+              Label("Ir al artista", systemImage: "music.mic")
+            }
+          }
+
           Button {
             showOptionsSheet = false
             showQueue = true
           } label: {
-            Label("Ir a la cola", systemImage: "list.bullet")
+            Label("Ver cola de reproducción", systemImage: "list.bullet")
+          }
+        }
+
+        Section("Temporizador y Velocidad") {
+          Menu {
+            ForEach([5, 15, 30, 45, 60], id: \.self) { mins in
+              Button("\(mins) minutos") {
+                viewModel.setSleepTimer(minutes: mins)
+              }
+            }
+            Button("Fin de la pista actual") {
+              viewModel.setSleepTimerEndOfTrack()
+            }
+            if viewModel.progressTracker.sleepTimerLabel != nil {
+              Divider()
+              Button("Desactivar temporizador", role: .destructive) {
+                viewModel.cancelSleepTimer()
+              }
+            }
+          } label: {
+            HStack {
+              Label("Temporizador de apagado", systemImage: "moon.zzz")
+              Spacer()
+              if let label = viewModel.progressTracker.sleepTimerLabel {
+                Text(label)
+                  .font(.caption.weight(.semibold))
+                  .foregroundColor(accent)
+              }
+            }
           }
 
-          if currentNowPlayingSong != nil {
+          Menu {
+            ForEach([0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { speed in
+              Button {
+                viewModel.setPlaybackSpeed(Float(speed))
+              } label: {
+                if abs(Double(viewModel.playbackSpeed) - speed) < 0.01 {
+                  Label("\(String(format: "%.2g", speed))x", systemImage: "checkmark")
+                } else {
+                  Text("\(String(format: "%.2g", speed))x")
+                }
+              }
+            }
+          } label: {
+            HStack {
+              Label("Velocidad de reproducción", systemImage: "gauge.with.dots.needle.67percent")
+              Spacer()
+              Text("\(String(format: "%.2g", Double(viewModel.playbackSpeed)))x")
+                .font(.caption.weight(.semibold))
+                .foregroundColor(.secondary)
+            }
+          }
+
+          ShareLink(
+            item: "\(viewModel.nowPlaying.songName ?? "Orfeo") — \(viewModel.nowPlaying.artistName ?? "")"
+          ) {
+            Label("Compartir canción", systemImage: "square.and.arrow.up")
+          }
+        }
+
+        if currentNowPlayingSong != nil {
+          Section {
             Button(role: .destructive) {
               showOptionsSheet = false
               showDeleteAlert = true
@@ -511,7 +774,7 @@ struct PlayerView: View {
       viewModel.isLiveRadio || (viewModel.lyrics.isEmpty && (viewModel.lyricsError != nil))
     let isQueueDisabled = viewModel.isLiveRadio
 
-    HStack(spacing: 18) {
+    HStack(spacing: 14) {
       HStack(spacing: 6) {
         AirPlayRoutePicker(
           tintColor: UIColor.white,
@@ -539,9 +802,38 @@ struct PlayerView: View {
         }
       }
 
+      PlayerSleepBadge(tracker: viewModel.progressTracker, accent: accent)
+
+      if abs(viewModel.playbackSpeed - 1.0) > 0.01 {
+        Text("\(String(format: "%.2g", Double(viewModel.playbackSpeed)))x")
+          .font(.system(size: 10.5, weight: .bold))
+          .foregroundColor(accent)
+          .padding(.horizontal, 7)
+          .padding(.vertical, 3)
+          .background(accent.opacity(0.14))
+          .clipShape(Capsule())
+      }
+
       Spacer()
 
+      Menu {
+        ForEach([15, 30, 45, 60], id: \.self) { mins in
+          Button("\(mins) min") { viewModel.setSleepTimer(minutes: mins) }
+        }
+        Button("Fin de pista") { viewModel.setSleepTimerEndOfTrack() }
+        if viewModel.progressTracker.sleepTimerLabel != nil {
+          Divider()
+          Button("Desactivar", role: .destructive) { viewModel.cancelSleepTimer() }
+        }
+      } label: {
+        Image(systemName: viewModel.progressTracker.sleepTimerLabel != nil ? "moon.zzz.fill" : "moon.zzz")
+          .font(.system(size: 17, weight: .semibold))
+          .foregroundColor(viewModel.progressTracker.sleepTimerLabel != nil ? accent : .white.opacity(0.8))
+      }
+      .frame(width: 34, height: 40)
+
       Button {
+        OrfeoHaptics.light()
         viewModel.toggleLyricsMode()
       } label: {
         Image(systemName: "quote.bubble")
@@ -549,10 +841,11 @@ struct PlayerView: View {
           .foregroundColor(isLyricsDisabled ? .white.opacity(0.38) : .white)
       }
       .disabled(isLyricsDisabled)
-      .frame(width: 40, height: 40)
+      .frame(width: 38, height: 40)
 
       Button {
         if !isQueueDisabled {
+          OrfeoHaptics.light()
           showQueue.wrappedValue.toggle()
         }
       } label: {
@@ -562,7 +855,7 @@ struct PlayerView: View {
       }
       .disabled(isQueueDisabled)
       .opacity(isQueueDisabled ? 0.38 : 1)
-      .frame(width: 40, height: 40)
+      .frame(width: 38, height: 40)
     }
     .frame(height: 40)
   }
@@ -571,23 +864,21 @@ struct PlayerView: View {
   private func playerBackground() -> some View {
     ZStack {
       if UserDefaultsManager.playerBackground == PlayerBackground.translucent {
-        if let image = UIImage(contentsOfFile: viewModel.getAlbumCoverArt()) {
-          Image(uiImage: image)
-            .resizable()
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .blur(radius: 50, opaque: true)
-        } else {
-          LazyImage(url: URL(string: viewModel.getAlbumCoverArt())) { state in
-            if let image = state.image {
-              image
-                .resizable()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .blur(radius: 50, opaque: true)
-            }
-          }
-        }
-
-        Rectangle().fill(.thinMaterial)
+        LinearGradient(
+          colors: [
+            ambientPalette.primary,
+            ambientPalette.secondary,
+            Color(red: 0.025, green: 0.025, blue: 0.035),
+          ],
+          startPoint: .topLeading,
+          endPoint: .bottomTrailing
+        )
+        RadialGradient(
+          colors: [ambientPalette.primary.opacity(0.45), Color.clear],
+          center: .top,
+          startRadius: 20,
+          endRadius: 420
+        )
       } else {
         Rectangle().fill(Color("PlayerColor"))
       }
@@ -597,7 +888,7 @@ struct PlayerView: View {
   }
 
   private var canNavigateNowPlayingAlbum: Bool {
-    !viewModel.isLiveRadio && viewModel.nowPlaying.isFromPlaylist == false
+    !viewModel.isLiveRadio
   }
 
   @ViewBuilder
@@ -663,65 +954,53 @@ struct PlayerView: View {
 
   @ViewBuilder
   private func albumCoverArt(imageSize: CGFloat) -> some View {
-    albumCoverImage(imageSize: imageSize)
-  }
-
-  @ViewBuilder
-  private func albumCoverImage(imageSize: CGFloat) -> some View {
-    let coverArtUrl = viewModel.getAlbumCoverArt()
-    if let image = UIImage(contentsOfFile: coverArtUrl) {
-      Image(uiImage: image)
-        .resizable()
-        .aspectRatio(contentMode: .fit)
-        .frame(width: imageSize, height: imageSize)
-        .clipShape(
-          RoundedRectangle(cornerRadius: 15, style: .continuous)
-        )
-    } else {
-      LazyImage(url: URL(string: coverArtUrl)) { state in
-        if state.isLoading {
-          Color.gray.opacity(0.3)
-            .frame(width: imageSize, height: imageSize)
-            .clipShape(
-              RoundedRectangle(cornerRadius: 15, style: .continuous)
-            )
-        } else {
-          if let image = state.image {
-            image
-              .resizable()
-              .aspectRatio(contentMode: .fit)
-              .frame(width: imageSize, height: imageSize)
-              .clipShape(
-                RoundedRectangle(cornerRadius: 15, style: .continuous)
-              )
-          } else if state.error != nil {
-            Image("placeholder")
-              .resizable()
-              .aspectRatio(contentMode: .fit)
-              .frame(width: imageSize, height: imageSize)
-              .clipShape(
-                RoundedRectangle(cornerRadius: 15, style: .continuous)
-              )
+    OrfeoArtworkView(
+      pathOrUrl: viewModel.getAlbumCoverArt(),
+      size: imageSize,
+      cornerRadius: 16,
+      contentMode: .fit,
+      highPriority: true
+    )
+    .scaleEffect(viewModel.isPlaying ? 1.0 : 0.91)
+    .shadow(color: .black.opacity(viewModel.isPlaying ? 0.55 : 0.3), radius: viewModel.isPlaying ? 26 : 12, x: 0, y: 12)
+    .offset(x: artworkSwipeX)
+    .rotation3DEffect(
+      .degrees(Double(artworkSwipeX) * 0.04),
+      axis: (x: 0, y: 1, z: 0)
+    )
+    .animation(.spring(response: 0.38, dampingFraction: 0.76), value: viewModel.isPlaying)
+    .gesture(
+      DragGesture(minimumDistance: 18)
+        .onChanged { gesture in
+          let dx = gesture.translation.width
+          let dy = gesture.translation.height
+          guard !viewModel.isLiveRadio, abs(dx) > abs(dy) * 1.3 else { return }
+          let damped = min(max(dx * 0.55, -110), 110)
+          artworkSwipeX = damped
+          if abs(damped) >= 48 && !artworkSwipeHapticFired {
+            artworkSwipeHapticFired = true
+            OrfeoHaptics.light()
+          } else if abs(damped) < 42 && artworkSwipeHapticFired {
+            artworkSwipeHapticFired = false
           }
         }
-      }
-    }
-  }
-
-  @ViewBuilder
-  private func liveProgressBar() -> some View {
-    GeometryReader { geometry in
-      ZStack(alignment: .leading) {
-        Capsule()
-          .fill(Color.gray.opacity(0.8))
-          .frame(height: 5)
-
-        Capsule()
-          .fill(Color.white)
-          .frame(width: geometry.size.width, height: 4)
-      }
-    }
-    .frame(height: 20)
+        .onEnded { gesture in
+          let dx = gesture.translation.width
+          let dy = gesture.translation.height
+          let currentX = artworkSwipeX
+          artworkSwipeHapticFired = false
+          withAnimation(.spring(response: 0.32, dampingFraction: 0.8)) {
+            artworkSwipeX = 0
+          }
+          if !viewModel.isLiveRadio, abs(dx) > abs(dy) * 1.3, abs(currentX) >= 46 {
+            if dx < 0 {
+              viewModel.nextSong()
+            } else {
+              viewModel.prevSong()
+            }
+          }
+        }
+    )
   }
 }
 

@@ -102,7 +102,6 @@ struct PreferencesView: View {
   @AppStorage(UserDefaultsKeys.orfeoBufferSeconds) private var orfeoBufferSeconds: Double = 15.0
 
   @EnvironmentObject var floooViewModel: FloooViewModel
-  @EnvironmentObject var playerViewModel: PlayerViewModel
   @EnvironmentObject var inAppPurchaseManager: InAppPurchaseManager
 
   let themeColors = ["Blue", "Green", "Red", "Ohio"]
@@ -630,9 +629,9 @@ struct PreferencesView: View {
           }
         }
 
-        if playerViewModel.hasNowPlaying() && !playerViewModel.shouldHidePlayer {
-          Color.clear.frame(height: 50).listRowBackground(Color.clear)
-        }
+        Color.clear.frame(height: 1)
+          .playerBottomPadding(active: 65, inactive: 0)
+          .listRowBackground(Color.clear)
       }.catalystAwareNavigationTitle("Preferences", displayMode: .inline)
     }.onAppear {
       floooViewModel.getLocalStorageInformation()

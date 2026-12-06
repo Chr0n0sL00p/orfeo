@@ -11,11 +11,16 @@ struct DownloadsView: View {
   @State private var searchAlbum = ""
   @State private var cachedSongs: [Song] = []
   @State private var downloadedSongs: [Song] = []
+  @State private var showQueueSheet = false
 
   @ObservedObject var viewModel: AlbumViewModel
 
-  @EnvironmentObject var playerViewModel: PlayerViewModel
+  @EnvironmentObject var downloadViewModel: DownloadViewModel
   @EnvironmentObject var pins: PinnedStore
+  private let playerViewModel = PlayerViewModel.shared
+
+  @AppStorage(UserDefaultsKeys.orfeoAccentPreset) private var accentPreset = "gold"
+  @AppStorage(UserDefaultsKeys.orfeoBackgroundStyle) private var backgroundStyle = "obsidian"
 
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
@@ -52,130 +57,231 @@ struct DownloadsView: View {
   }
 
   var body: some View {
+    let accent = OrfeoTheme.accentColor(for: accentPreset)
+    let surface = OrfeoTheme.surfaceColor(for: backgroundStyle)
+
     NavigationStack {
       VStack(spacing: 0) {
         #if !targetEnvironment(macCatalyst)
-          InlineSearchField(text: $searchAlbum, prompt: "Search")
+          InlineSearchField(text: $searchAlbum, prompt: "Buscar en descargas")
             .padding(.horizontal)
             .padding(.top, 8)
         #endif
         ScrollView {
-        if viewModel.downloadedAlbums.isEmpty && cachedSongs.isEmpty && downloadedSongs.isEmpty {
-          VStack(alignment: .center) {
-            Image("Downloads").resizable().aspectRatio(contentMode: .fit).frame(width: 300)
-              .padding()
-              .padding(.bottom, 10)
-            Group {
-              Text("Going off the grid?")
-                .customFont(.title1)
+          if viewModel.downloadedAlbums.isEmpty && cachedSongs.isEmpty && downloadedSongs.isEmpty
+            && downloadViewModel.getRemainingDownloadItems() == 0
+          {
+            VStack(alignment: .center, spacing: 14) {
+              Image(systemName: "arrow.down.circle.dotted")
+                .font(.system(size: 56, weight: .light))
+                .foregroundColor(accent.opacity(0.8))
+                .padding(.top, 36)
+
+              Text("Música sin conexión")
+                .customFont(.title2)
                 .fontWeight(.bold)
                 .multilineTextAlignment(.center)
-                .padding(.bottom, 10)
+
               Text(
-                "Bring your music anywhere, even when you're offline. Your downloaded music will be here."
+                "Descarga tus álbumes, playlists o canciones para escucharlas al instante sin gastar datos."
               )
               .customFont(.subheadline)
+              .foregroundColor(.secondary)
               .multilineTextAlignment(.center)
-
-            }.padding(.horizontal, 20).foregroundStyle(.tint)
+              .padding(.horizontal, 28)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 24)
           }
-          .frame(maxWidth: .infinity)
-        }
 
-        // All downloaded songs section (offline playback)
-        if !downloadedSongs.isEmpty {
-          NavigationLink {
-            CachedSongsView(viewModel: viewModel, songs: downloadedSongs, title: "Descargas")
-          } label: {
-            HStack {
-              Image(systemName: "arrow.down.circle.fill")
-                .font(.title3)
-                .foregroundColor(.accentColor)
-                .frame(width: 40)
-              VStack(alignment: .leading) {
-                Text("Todas las canciones descargadas")
-                  .customFont(.headline)
-                Text("\(downloadedSongs.count) canciones offline")
-                  .customFont(.caption1)
+          // Active downloads banner
+          let remaining = downloadViewModel.getRemainingDownloadItems()
+          if remaining > 0 {
+            let currentItem = downloadViewModel.downloadItems.first(where: { $0.status == .downloading })
+            Button {
+              OrfeoHaptics.light()
+              showQueueSheet = true
+            } label: {
+              VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                  Image(systemName: "icloud.and.arrow.down.fill")
+                    .foregroundColor(accent)
+                  Text(
+                    currentItem.map { "Descargando: \($0.song.title)" }
+                      ?? "Cola de descargas activa"
+                  )
+                  .font(.subheadline.weight(.semibold))
+                  .foregroundColor(.primary)
+                  .lineLimit(1)
+                  Spacer()
+                  Text("\(remaining) restante(s)")
+                    .font(.caption.weight(.semibold))
+                    .foregroundColor(accent)
+                }
+                if let currentItem {
+                  ProgressView(value: currentItem.progress, total: 100)
+                    .tint(accent)
+                }
+              }
+              .padding(14)
+              .background(surface)
+              .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                  .stroke(accent.opacity(0.35), lineWidth: 1)
+              )
+              .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+              .padding(.horizontal, 16)
+              .padding(.top, 10)
+            }
+            .buttonStyle(.plain)
+          }
+
+          // Quick offline playback buttons
+          if !downloadedSongs.isEmpty {
+            HStack(spacing: 10) {
+              Button {
+                OrfeoHaptics.light()
+                let collection = SongCollection(
+                  id: "local-all-downloads", name: "Descargas", songs: downloadedSongs)
+                playerViewModel.playBySong(idx: 0, item: collection, isFromLocal: true)
+              } label: {
+                Label("Reproducir offline", systemImage: "play.fill")
+                  .font(.subheadline.weight(.semibold))
+                  .frame(maxWidth: .infinity)
+                  .padding(.vertical, 9)
+                  .background(accent)
+                  .foregroundColor(.black)
+                  .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+              }
+              .buttonStyle(.plain)
+
+              Button {
+                OrfeoHaptics.light()
+                let collection = SongCollection(
+                  id: "local-all-downloads", name: "Descargas", songs: downloadedSongs)
+                playerViewModel.shuffleItem(item: collection, isFromLocal: true)
+              } label: {
+                Label("Aleatorio", systemImage: "shuffle")
+                  .font(.subheadline.weight(.semibold))
+                  .frame(maxWidth: .infinity)
+                  .padding(.vertical, 9)
+                  .background(surface)
+                  .foregroundColor(accent)
+                  .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                      .stroke(accent.opacity(0.3), lineWidth: 1)
+                  )
+                  .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+              }
+              .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+          }
+
+          // All downloaded songs section
+          if !downloadedSongs.isEmpty {
+            NavigationLink {
+              CachedSongsView(viewModel: viewModel, songs: downloadedSongs, title: "Descargas")
+            } label: {
+              HStack {
+                Image(systemName: "arrow.down.circle.fill")
+                  .font(.title3)
+                  .foregroundColor(accent)
+                  .frame(width: 40)
+                VStack(alignment: .leading) {
+                  Text("Todas las canciones descargadas")
+                    .customFont(.headline)
+                  Text("\(downloadedSongs.count) canciones offline")
+                    .customFont(.caption1)
+                    .foregroundColor(.gray)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
                   .foregroundColor(.gray)
               }
-              Spacer()
-              Image(systemName: "chevron.right")
-                .foregroundColor(.gray)
+              .padding(.horizontal)
+              .padding(.vertical, 10)
             }
-            .padding(.horizontal)
-            .padding(.vertical, 10)
+            .buttonStyle(.plain)
+
+            Divider().padding(.horizontal)
           }
-          .buttonStyle(.plain)
 
-          Divider().padding(.horizontal)
-        }
-
-        // Cached songs section
-        if !cachedSongs.isEmpty {
-          NavigationLink {
-            CachedSongsView(viewModel: viewModel, songs: cachedSongs)
-          } label: {
-            HStack {
-              Image(systemName: "music.note.list")
-                .font(.title3)
-                .foregroundColor(.accentColor)
-                .frame(width: 40)
-              VStack(alignment: .leading) {
-                Text("Cached")
-                  .customFont(.headline)
-                Text("\(cachedSongs.count) songs")
-                  .customFont(.caption1)
+          // Cached songs section
+          if !cachedSongs.isEmpty {
+            NavigationLink {
+              CachedSongsView(viewModel: viewModel, songs: cachedSongs, title: "Caché")
+            } label: {
+              HStack {
+                Image(systemName: "music.note.list")
+                  .font(.title3)
+                  .foregroundColor(accent)
+                  .frame(width: 40)
+                VStack(alignment: .leading) {
+                  Text("En caché reciente")
+                    .customFont(.headline)
+                  Text("\(cachedSongs.count) canciones")
+                    .customFont(.caption1)
+                    .foregroundColor(.gray)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
                   .foregroundColor(.gray)
               }
-              Spacer()
-              Image(systemName: "chevron.right")
-                .foregroundColor(.gray)
+              .padding(.horizontal)
+              .padding(.vertical, 8)
             }
-            .padding(.horizontal)
-            .padding(.vertical, 8)
-          }
-          .buttonStyle(.plain)
+            .buttonStyle(.plain)
 
-          Divider().padding(.horizontal)
+            Divider().padding(.horizontal)
+          }
+
+          LazyVGrid(columns: columns, spacing: 20) {
+            if !isSearching && !pinnedFilteredAlbums.isEmpty {
+              Section {
+                ForEach(pinnedFilteredAlbums) { album in
+                  downloadedAlbumLink(album)
+                }
+              } header: {
+                pinnedSectionHeader
+              }
+            }
+
+            if !isSearching && !pinnedFilteredAlbums.isEmpty && !unpinnedFilteredAlbums.isEmpty {
+              Section {
+                ForEach(unpinnedFilteredAlbums) { album in
+                  downloadedAlbumLink(album)
+                }
+              } header: {
+                allDownloadsSectionHeader
+              }
+            } else {
+              ForEach(filteredAlbums) { album in
+                downloadedAlbumLink(album)
+              }
+            }
+          }
+          .padding(.top, 10)
+          .playerBottomPadding(active: 100, inactive: 0)
         }
-
-        LazyVGrid(columns: columns, spacing: 20) {
-          if !isSearching && !pinnedFilteredAlbums.isEmpty {
-            Section {
-              ForEach(pinnedFilteredAlbums) { album in
-                downloadedAlbumLink(album)
-              }
-            } header: {
-              pinnedSectionHeader
-            }
-          }
-
-          if !isSearching && !pinnedFilteredAlbums.isEmpty && !unpinnedFilteredAlbums.isEmpty {
-            Section {
-              ForEach(unpinnedFilteredAlbums) { album in
-                downloadedAlbumLink(album)
-              }
-            } header: {
-              allDownloadsSectionHeader
-            }
-          } else {
-            ForEach(filteredAlbums) { album in
-              downloadedAlbumLink(album)
-            }
-          }
-        }.padding(.top, 10).padding(
-          .bottom, playerContentBottomPadding(viewModel: playerViewModel, iPhoneActive: 100, iPhoneInactive: 0)
-        ).catalystAwareNavigationTitle("Downloads")
+        .background(OrfeoTheme.backgroundColor(for: backgroundStyle).ignoresSafeArea())
+        .catalystAwareNavigationTitle("Descargas")
         #if targetEnvironment(macCatalyst)
-          .catalystAwareSearch(text: $searchAlbum, prompt: "Search")
+          .catalystAwareSearch(text: $searchAlbum, prompt: "Buscar")
         #endif
+        .onAppear {
+          cachedSongs = StreamCacheManager.shared.getCachedSongs()
+          downloadedSongs = AlbumService.shared.getAllDownloadedSongs()
+        }
+        .onChange(of: downloadViewModel.downloadItems.count) { _ in
+          downloadedSongs = AlbumService.shared.getAllDownloadedSongs()
+        }
+        .sheet(isPresented: $showQueueSheet) {
+          DownloadQueueView().environmentObject(downloadViewModel)
+        }
       }
-      .onAppear {
-        cachedSongs = StreamCacheManager.shared.getCachedSongs()
-        downloadedSongs = AlbumService.shared.getAllDownloadedSongs()
-      }
-      }
+      .background(OrfeoTheme.backgroundColor(for: backgroundStyle).ignoresSafeArea())
     }
   }
 
@@ -202,7 +308,7 @@ struct DownloadsView: View {
 
   private var pinnedSectionHeader: some View {
     HStack {
-      Text("Pinned")
+      Text("Fijados")
         .customFont(.headline)
       Spacer()
     }
@@ -211,7 +317,7 @@ struct DownloadsView: View {
 
   private var allDownloadsSectionHeader: some View {
     HStack {
-      Text("All downloads")
+      Text("Todas las descargas")
         .customFont(.headline)
       Spacer()
     }
@@ -224,6 +330,7 @@ struct DownloadsView_Previews: PreviewProvider {
 
   static var previews: some View {
     DownloadsView(viewModel: viewModel)
+      .environmentObject(DownloadViewModel())
       .environmentObject(PinnedStore())
   }
 }

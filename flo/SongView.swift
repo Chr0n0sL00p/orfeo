@@ -15,6 +15,9 @@ struct SongView: View {
   var playerViewModel: PlayerViewModel
   var isDownloadScreen: Bool = false
 
+  @StateObject private var trackObserver = NowPlayingTrackObserver()
+  @AppStorage(UserDefaultsKeys.orfeoAccentPreset) private var accentPreset = "gold"
+
   @State private var songForNewPlaylist: Song?
   @State private var newPlaylistName = ""
   @State private var songToDelete: Song?
@@ -87,21 +90,34 @@ struct SongView: View {
   }
 
   var body: some View {
-    VStack(spacing: 2) {
-      ForEach(Array(viewModel.album.songs.enumerated()), id: \.element) { idx, song in
+    let accent = OrfeoTheme.accentColor(for: accentPreset)
+
+    LazyVStack(spacing: 2) {
+      ForEach(Array(viewModel.album.songs.enumerated()), id: \.element.id) { idx, song in
+        let isCurrent = trackObserver.currentSongId == song.id
+        let dlItem = downloadViewModel.downloadItem(for: song.id)
+
         HStack(alignment: .center, spacing: 8) {
-          Text(
-            viewModel.isViewingPlaylistDownload
-              ? "\(idx + 1)" : "\(song.trackNumber.description)"
-          )
-          .customFont(.caption1)
-          .foregroundColor(.gray)
-          .frame(width: 24, alignment: .trailing)
+          if isCurrent {
+            Image(systemName: trackObserver.isPlaying ? "waveform" : "pause.fill")
+              .font(.system(size: 12, weight: .semibold))
+              .foregroundColor(accent)
+              .frame(width: 24, alignment: .trailing)
+          } else {
+            Text(
+              viewModel.isViewingPlaylistDownload
+                ? "\(idx + 1)" : "\(song.trackNumber.description)"
+            )
+            .customFont(.caption1)
+            .foregroundColor(.gray)
+            .frame(width: 24, alignment: .trailing)
+          }
 
           VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .center, spacing: 5) {
               Text(song.title)
-                .fontWeight(.medium)
+                .fontWeight(isCurrent ? .semibold : .medium)
+                .foregroundColor(isCurrent ? accent : .primary)
                 .lineLimit(1)
 
               if song.isExplicit {
@@ -119,12 +135,12 @@ struct SongView: View {
 
           Spacer()
 
-          if !song.fileUrl.isEmpty {
-            Image(systemName: "arrow.down.circle.fill")
-              .font(.system(size: 13))
-          }
+          TrackDownloadBadge(isDownloaded: !song.fileUrl.isEmpty, downloadItem: dlItem, accent: accent)
 
-          Text(timeString(for: song.duration)).customFont(.caption2).foregroundColor(.gray)
+          Text(timeString(for: song.duration))
+            .customFont(.caption2)
+            .monospacedDigit()
+            .foregroundColor(.gray)
 
           Menu {
             trackMenuContent(idx: idx, song: song)
@@ -138,9 +154,26 @@ struct SongView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
+        .background(
+          RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .fill(isCurrent ? accent.opacity(0.10) : Color.clear)
+        )
         .contentShape(Rectangle())
+        .spotifySwipeActions(
+          onQueue: {
+            playerViewModel.playNext(
+              song: song, contextName: viewModel.album.name, isFromLocal: viewModel.isDownloaded)
+            OrfeoToastCenter.shared.show("Siguiente: \(song.title)", icon: "text.badge.plus")
+          },
+          onSecondary: viewModel.isDownloaded ? nil : {
+            AlbumService.shared.starSong(songId: song.id) { _ in }
+            OrfeoHaptics.success()
+            OrfeoToastCenter.shared.show("Favorita: \(song.title)", icon: "heart.fill")
+          }
+        )
         .onTapGesture {
           UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+          OrfeoHaptics.light()
           playerViewModel.playBySong(
             idx: idx, item: viewModel.album, isFromLocal: viewModel.isDownloaded)
         }
@@ -148,7 +181,7 @@ struct SongView: View {
           trackMenuContent(idx: idx, song: song)
         }
       }
-      .listStyle(PlainListStyle()).customFont(.body)
+      .customFont(.body)
     }
     .alert("Nueva Playlist", isPresented: Binding(
       get: { songForNewPlaylist != nil },

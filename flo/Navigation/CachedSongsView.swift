@@ -2,23 +2,29 @@
 //  CachedSongsView.swift
 //  flo
 //
+//  Created by rizaldy on 08/06/24.
+//
 
-import NukeUI
 import SwiftUI
 
 struct CachedSongsView: View {
   @ObservedObject var viewModel: AlbumViewModel
-  @EnvironmentObject private var playerViewModel: PlayerViewModel
+  private let playerViewModel = PlayerViewModel.shared
+  @StateObject private var trackObserver = NowPlayingTrackObserver()
+  @AppStorage(UserDefaultsKeys.orfeoAccentPreset) private var accentPreset = "gold"
 
   let songs: [Song]
   var title: String = "Cached"
 
   var body: some View {
+    let accent = OrfeoTheme.accentColor(for: accentPreset)
+
     ScrollView {
       LazyVStack(spacing: 4) {
         if !songs.isEmpty {
           HStack(spacing: 10) {
             Button {
+              OrfeoHaptics.light()
               let collection = SongCollection(id: "local-songs-\(title)", name: title, songs: songs)
               playerViewModel.playBySong(idx: 0, item: collection, isFromLocal: true)
             } label: {
@@ -26,13 +32,14 @@ struct CachedSongsView: View {
                 .font(.subheadline.weight(.semibold))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 9)
-                .background(Color.accentColor)
+                .background(accent)
                 .foregroundColor(.black)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
             .buttonStyle(.plain)
 
             Button {
+              OrfeoHaptics.light()
               let collection = SongCollection(id: "local-songs-\(title)", name: title, songs: songs)
               playerViewModel.shuffleItem(item: collection, isFromLocal: true)
             } label: {
@@ -41,7 +48,7 @@ struct CachedSongsView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 9)
                 .background(Color.gray.opacity(0.18))
-                .foregroundColor(.accentColor)
+                .foregroundColor(accent)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
             .buttonStyle(.plain)
@@ -51,34 +58,19 @@ struct CachedSongsView: View {
         }
 
         ForEach(Array(songs.enumerated()), id: \.element.id) { idx, song in
+          let isCurrent = trackObserver.currentSongId == song.id
+          let coverPath = viewModel.getAlbumCoverArt(
+            id: song.albumId, artistName: song.artist, albumName: song.albumName)
+
           HStack(spacing: 10) {
-            let coverPath = viewModel.getAlbumCoverArt(
-              id: song.albumId, artistName: song.artist, albumName: song.albumName)
-            Group {
-              if let localImg = UIImage(contentsOfFile: coverPath) {
-                Image(uiImage: localImg)
-                  .resizable()
-                  .aspectRatio(contentMode: .fill)
-              } else {
-                LazyImage(url: URL(string: coverPath)) { state in
-                  if let image = state.image {
-                    image
-                      .resizable()
-                      .aspectRatio(contentMode: .fill)
-                  } else {
-                    Color("PlayerColor")
-                  }
-                }
-              }
-            }
-            .frame(width: 44, height: 44)
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            OrfeoArtworkView(pathOrUrl: coverPath, size: 44, cornerRadius: 8)
 
             VStack(alignment: .leading, spacing: 2) {
               HStack(alignment: .center, spacing: 5) {
                 Text(song.title)
                   .customFont(.subheadline)
                   .fontWeight(.semibold)
+                  .foregroundColor(isCurrent ? accent : .primary)
                   .lineLimit(1)
 
                 if song.isExplicit {
@@ -94,15 +86,33 @@ struct CachedSongsView: View {
 
             Spacer()
 
-            Text(timeString(for: song.duration))
-              .customFont(.caption2)
-              .foregroundColor(.gray)
+            if isCurrent {
+              Image(systemName: trackObserver.isPlaying ? "waveform" : "pause.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(accent)
+            } else {
+              Text(timeString(for: song.duration))
+                .customFont(.caption2)
+                .monospacedDigit()
+                .foregroundColor(.gray)
+            }
           }
           .padding(.horizontal, 14)
           .padding(.vertical, 5)
+          .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+              .fill(isCurrent ? accent.opacity(0.10) : Color.clear)
+          )
           .contentShape(Rectangle())
+          .spotifySwipeActions(
+            onQueue: {
+              playerViewModel.playNext(song: song, contextName: title, isFromLocal: true)
+              OrfeoToastCenter.shared.show("Siguiente: \(song.title)", icon: "text.badge.plus")
+            }
+          )
           .onTapGesture {
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            OrfeoHaptics.light()
             let collection = SongCollection(id: "local-songs-\(title)", name: title, songs: songs)
             playerViewModel.playBySong(idx: idx, item: collection, isFromLocal: true)
           }
@@ -115,8 +125,7 @@ struct CachedSongsView: View {
         }
       }
       .padding(.top, 8)
-      .padding(
-        .bottom, playerContentBottomPadding(viewModel: playerViewModel, iPhoneActive: 100, iPhoneInactive: 0))
+      .playerBottomPadding(active: 100, inactive: 0)
     }
     .navigationTitle(title)
   }

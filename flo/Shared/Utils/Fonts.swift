@@ -5,6 +5,8 @@
 //  Created by rizaldy on 06/06/24.
 //
 
+import Combine
+import Foundation
 import SwiftUI
 
 enum TextStyle {
@@ -22,12 +24,43 @@ enum TextStyle {
   case caption2
 }
 
+/// Shared font-scale cache so scrolling 1,200+ rows does not attach an
+/// individual `@AppStorage` observer to every single `Text` leaf.
+final class FontScaleStore: ObservableObject {
+  static let shared = FontScaleStore()
+
+  @Published private(set) var scale: CGFloat
+
+  private init() {
+    let raw = UserDefaults.standard.object(forKey: UserDefaultsKeys.uiFontScale) as? Double ?? 1.0
+    self.scale = CGFloat(min(max(raw, 0.8), 1.4))
+    NotificationCenter.default.addObserver(
+      self,
+      selector: #selector(defaultsDidChange),
+      name: UserDefaults.didChangeNotification,
+      object: nil
+    )
+  }
+
+  @objc private func defaultsDidChange() {
+    let raw = UserDefaults.standard.object(forKey: UserDefaultsKeys.uiFontScale) as? Double ?? 1.0
+    let clamped = CGFloat(min(max(raw, 0.8), 1.4))
+    if abs(clamped - scale) > 0.001 {
+      DispatchQueue.main.async {
+        if abs(clamped - self.scale) > 0.001 {
+          self.scale = clamped
+        }
+      }
+    }
+  }
+}
+
 struct CustomFont: ViewModifier {
   var textStyle: TextStyle
-  @AppStorage(UserDefaultsKeys.uiFontScale) private var uiFontScale: Double = 1.0
+  @ObservedObject private var scaleStore = FontScaleStore.shared
 
   func body(content: Content) -> some View {
-    let scale = CGFloat(min(max(uiFontScale, 0.8), 1.4))
+    let scale = scaleStore.scale
     let font: Font
 
     switch textStyle {
@@ -63,34 +96,6 @@ struct CustomFont: ViewModifier {
 
 extension View {
   func customFont(_ textStyle: TextStyle) -> some View {
-    // FIXME: this is fishy
     self.modifier(CustomFont(textStyle: textStyle)).foregroundColor(.accent)
-  }
-}
-
-#Preview {
-  VStack {
-    Text("Large Title")
-      .customFont(.largeTitle)
-    Text("Title 1")
-      .customFont(.title1)
-    Text("Title 2")
-      .customFont(.title2)
-    Text("Title 3")
-      .customFont(.title3)
-    Text("Headline")
-      .customFont(.headline)
-    Text("Subhead")
-      .customFont(.subheadline)
-    Text("Body")
-      .customFont(.body)
-    Text("Callout")
-      .customFont(.callout)
-    Text("Footnote")
-      .customFont(.footnote)
-    Text("Caption 1")
-      .customFont(.caption1)
-    Text("Caption 2")
-      .customFont(.caption2)
   }
 }

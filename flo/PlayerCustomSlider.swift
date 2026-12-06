@@ -12,6 +12,8 @@ struct PlayerCustomSlider: View {
 
   @Binding var isSeeking: Bool
   @Binding var value: Double
+  var accentColor: Color = .white
+  var onSeekingProgressChanged: ((Double?) -> Void)? = nil
 
   @State private var tempValue: Double = 0.0
 
@@ -20,54 +22,44 @@ struct PlayerCustomSlider: View {
 
   var body: some View {
     GeometryReader { geometry in
-      let clampedValue = min(max(self.value, self.range.lowerBound), self.range.upperBound)
       let span = self.range.upperBound - self.range.lowerBound
+      let displayVal = isSeeking ? tempValue : value
+      let clamped = min(max(displayVal, range.lowerBound), range.upperBound)
       let normalized: CGFloat = {
         guard span.isFinite, span != 0 else { return 0 }
-        let v = (clampedValue - self.range.lowerBound) / span
+        let v = (clamped - range.lowerBound) / span
         guard v.isFinite else { return 0 }
         return CGFloat(min(max(v, 0), 1))
       }()
       let safeWidth: CGFloat = (geometry.size.width.isFinite && geometry.size.width > 0) ? geometry.size.width : 0
-      let clampedTemp = min(max(self.tempValue, self.range.lowerBound), self.range.upperBound)
-      let normalizedSeeking: CGFloat = {
-        guard span.isFinite, span != 0 else { return 0 }
-        let v = (clampedTemp - self.range.lowerBound) / span
-        guard v.isFinite else { return 0 }
-        return CGFloat(min(max(v, 0), 1))
-      }()
+      let trackHeight: CGFloat = isSeeking ? 7 : 4.5
+
       ZStack(alignment: .leading) {
-        Rectangle()
-          .foregroundColor(Color.gray.opacity(0.8))
-          .frame(height: 5)
-          .cornerRadius(5)
+        Capsule()
+          .fill(Color.white.opacity(0.22))
+          .frame(height: trackHeight)
 
-        Rectangle()
-          .foregroundColor(Color.white)
-          .frame(
-            width: normalized * safeWidth, height: 4
-          )
-          .opacity(isMediaLoading ? 0 : 1)
-          .cornerRadius(2)
+        Capsule()
+          .fill(isSeeking ? accentColor : Color.white)
+          .frame(width: max(0, normalized * safeWidth), height: trackHeight)
+          .opacity(isMediaLoading ? 0.25 : 1)
 
-        // Invisible hit area keeps drag-to-seek functional without a visible thumb
-        Color.clear
-          .frame(height: 20)
-          .contentShape(Rectangle())
-
-        // While seeking, the filled bar follows the drag position (replaces the removed thumb)
-        Rectangle()
-          .foregroundColor(Color.white)
-          .frame(
-            width: normalizedSeeking * safeWidth, height: 4
-          )
-          .opacity(isSeeking && !isMediaLoading ? 1 : 0)
-          .cornerRadius(2)
+        Circle()
+          .fill(Color.white)
+          .frame(width: isSeeking ? 15 : 10, height: isSeeking ? 15 : 10)
+          .shadow(color: .black.opacity(0.35), radius: 4, x: 0, y: 1)
+          .offset(x: max(0, min(safeWidth - (isSeeking ? 15 : 10), normalized * safeWidth - (isSeeking ? 7.5 : 5))))
+          .opacity(isMediaLoading ? 0 : (isSeeking ? 1 : 0.9))
       }
+      .frame(height: 28)
       .contentShape(Rectangle())
+      .animation(.easeOut(duration: 0.14), value: isSeeking)
       .gesture(
-        DragGesture()
+        DragGesture(minimumDistance: 0)
           .onChanged { gesture in
+            if !self.isSeeking {
+              OrfeoHaptics.light()
+            }
             self.isSeeking = true
             guard safeWidth > 0 else { return }
             let raw = Double(gesture.location.x / safeWidth)
@@ -76,19 +68,36 @@ struct PlayerCustomSlider: View {
             let clamped = min(max(newValue, self.range.lowerBound), self.range.upperBound)
             guard clamped.isFinite else { return }
             self.tempValue = clamped
-          }.onEnded { gesture in
-            guard safeWidth > 0 else { self.isSeeking = false; return }
+            onSeekingProgressChanged?(clamped)
+          }
+          .onEnded { gesture in
+            guard safeWidth > 0 else {
+              self.isSeeking = false
+              onSeekingProgressChanged?(nil)
+              return
+            }
             let raw = Double(gesture.location.x / safeWidth)
-            guard raw.isFinite else { self.isSeeking = false; return }
+            guard raw.isFinite else {
+              self.isSeeking = false
+              onSeekingProgressChanged?(nil)
+              return
+            }
             var newValue = self.range.lowerBound + raw * span
             newValue = min(max(newValue, self.range.lowerBound), self.range.upperBound)
-            guard newValue.isFinite else { self.isSeeking = false; return }
-            onEnded(newValue)
+            guard newValue.isFinite else {
+              self.isSeeking = false
+              onSeekingProgressChanged?(nil)
+              return
+            }
+            self.value = newValue
             self.isSeeking = false
+            onSeekingProgressChanged?(nil)
+            OrfeoHaptics.selection()
+            onEnded(newValue)
           }
       )
     }
-    .frame(height: 20)
+    .frame(height: 28)
   }
 }
 
@@ -103,7 +112,7 @@ struct CustomSliders_Previews: PreviewProvider {
 
     var body: some View {
       ZStack {
-        Color.accent
+        Color.black
         HStack {
           PlayerCustomSlider(isSeeking: $isSeeking, value: $value, range: 0...1) { value in
             self.value = value

@@ -8,15 +8,25 @@
 import Foundation
 
 class AlbumViewModel: ObservableObject {
-  @Published var artists: [Artist] = []
+  @Published var artists: [Artist] = [] {
+    didSet { rebuildArtistIndex() }
+  }
   @Published var playlists: [Playlist] = []
   @Published var playlist: Playlist = Playlist()
-  @Published var songs: [Song] = []
+  @Published var songs: [Song] = [] {
+    didSet { rebuildSongIndex() }
+  }
   @Published var artistAlbums: [Album] = []
-  @Published var albums: [Album] = []
+  @Published var albums: [Album] = [] {
+    didSet { rebuildAlbumIndex() }
+  }
   @Published var album: Album = Album()
   @Published var starredSongs: [Song] = []
-  @Published var downloadedAlbums: [Album] = []
+  @Published var downloadedAlbums: [Album] = [] {
+    didSet {
+      downloadedAlbumsById = Dictionary(downloadedAlbums.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+    }
+  }
   @Published var recentlyPlayedAlbums: [Album] = []
   @Published var recentlyAddedAlbums: [Album] = []
 
@@ -32,9 +42,46 @@ class AlbumViewModel: ObservableObject {
   /// Set false again as soon as any load succeeds.
   @Published private(set) var refreshFailed = false
 
+  private var artistsById: [String: Artist] = [:]
+  private var artistsByLowerName: [String: Artist] = [:]
+  private var albumsById: [String: Album] = [:]
+  private var downloadedAlbumsById: [String: Album] = [:]
+  private var songsById: [String: Song] = [:]
+
   init(album: Album = Album(), albums: [Album] = []) {
     self.album = album
     self.albums = albums
+    rebuildAlbumIndex()
+  }
+
+  private func rebuildArtistIndex() {
+    var byId: [String: Artist] = [:]
+    var byName: [String: Artist] = [:]
+    byId.reserveCapacity(artists.count)
+    byName.reserveCapacity(artists.count)
+    for artist in artists {
+      if !artist.id.isEmpty, byId[artist.id] == nil {
+        byId[artist.id] = artist
+      }
+      let key = artist.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+      if !key.isEmpty, byName[key] == nil {
+        byName[key] = artist
+      }
+    }
+    artistsById = byId
+    artistsByLowerName = byName
+  }
+
+  private func rebuildAlbumIndex() {
+    albumsById = Dictionary(albums.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+  }
+
+  private func rebuildSongIndex() {
+    songsById = Dictionary(songs.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+  }
+
+  func song(withId id: String) -> Song? {
+    songsById[id]
   }
 
   func ifNotSharable(isDownloadScreen: Bool) -> Bool {
@@ -518,15 +565,11 @@ class AlbumViewModel: ObservableObject {
     let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
     let hasName = !trimmedName.isEmpty && trimmedName != "N/A"
 
-    if !id.isEmpty, let match = artists.first(where: { $0.id == id }) {
+    if !id.isEmpty, let match = artistsById[id] {
       return match
     }
 
-    if hasName,
-      let match = artists.first(where: {
-        $0.name.caseInsensitiveCompare(trimmedName) == .orderedSame
-      })
-    {
+    if hasName, let match = artistsByLowerName[trimmedName.lowercased()] {
       return match
     }
 
@@ -542,11 +585,11 @@ class AlbumViewModel: ObservableObject {
     let hasName = !trimmedName.isEmpty && trimmedName != "N/A"
 
     if !id.isEmpty {
-      if let match = albums.first(where: { $0.id == id }) {
+      if let match = albumsById[id] {
         return match
       }
 
-      if let match = downloadedAlbums.first(where: { $0.id == id }) {
+      if let match = downloadedAlbumsById[id] {
         return match
       }
 
@@ -643,12 +686,8 @@ class AlbumViewModel: ObservableObject {
       DispatchQueue.main.async {
         switch result {
         case .success(let albums):
-          // TODO: is this expensive?
-          self.downloadedAlbums = albums.filter { album in
-            let songs = AlbumService.shared.getSongsByAlbumId(albumId: album.id)
-
-            return !songs.isEmpty
-          }
+          let activeAlbumIds = AlbumService.shared.getDownloadedAlbumIdSet()
+          self.downloadedAlbums = albums.filter { activeAlbumIds.contains($0.id) }
 
         case .failure(let error):
           self.error = error
@@ -759,7 +798,9 @@ extension AlbumViewModel {
         }
         var mix = Playlist(name: "Mix: \(seed.title)")
         mix.songs = mixSongs
+        OrfeoHaptics.light()
         playerViewModel.playBySong(idx: 0, item: mix, isFromLocal: false)
+        OrfeoToastCenter.shared.show("Iniciando Mix de \(seed.title)", icon: "sparkles")
       }
     }
   }
@@ -771,6 +812,8 @@ extension AlbumViewModel {
       if ok {
         DispatchQueue.main.async {
           self?.getPlaylists()
+          OrfeoHaptics.success()
+          OrfeoToastCenter.shared.show("Playlist \"\(trimmed)\" creada", icon: "text.badge.plus")
         }
       }
     }
@@ -781,6 +824,8 @@ extension AlbumViewModel {
       if ok {
         DispatchQueue.main.async {
           self?.getPlaylists()
+          OrfeoHaptics.success()
+          OrfeoToastCenter.shared.show("Agregada a \"\(playlist.name)\"", icon: "music.note.list")
         }
       }
     }

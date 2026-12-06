@@ -7,6 +7,8 @@
 
 import Combine
 import Foundation
+import Nuke
+import NukeUI
 import SwiftUI
 import UIKit
 
@@ -167,6 +169,39 @@ struct PlayerBottomPadding: ViewModifier {
   var inactive: CGFloat
   func body(content: Content) -> some View {
     content.padding(.bottom, playerContentBottomPadding(hasNowPlaying: presence.hasNowPlaying, iPhoneActive: active, iPhoneInactive: inactive))
+  }
+}
+
+/// Isolated track-identity observer: emits ONLY when the active track ID or
+/// play/pause state actually changes (immune to 1s timer & scrub churn).
+final class NowPlayingTrackObserver: ObservableObject {
+  @Published var currentSongId: String = PlayerViewModel.shared.nowPlaying.id ?? ""
+  @Published var isPlaying: Bool = PlayerViewModel.shared.isPlaying
+
+  private var cancellables = Set<AnyCancellable>()
+
+  init() {
+    Publishers.CombineLatest(
+      PlayerViewModel.shared.$queue,
+      PlayerViewModel.shared.$activeQueueIdx
+    )
+    .map { queue, idx in
+      queue.indices.contains(idx) ? (queue[idx].id ?? "") : ""
+    }
+    .removeDuplicates()
+    .receive(on: DispatchQueue.main)
+    .sink { [weak self] id in
+      self?.currentSongId = id
+    }
+    .store(in: &cancellables)
+
+    PlayerViewModel.shared.$isPlaying
+      .removeDuplicates()
+      .receive(on: DispatchQueue.main)
+      .sink { [weak self] playing in
+        self?.isPlaying = playing
+      }
+      .store(in: &cancellables)
   }
 }
 
@@ -382,5 +417,512 @@ extension View {
       // `navigationBarTitle` spelling with `.automatic` renders identically.
       self.navigationBarTitle(title, displayMode: displayMode)
     #endif
+  }
+}
+
+
+// MARK: - Orfeo Pro 120FPS Artwork Pipeline, Haptics, Toast & Swipe Engine
+
+enum OrfeoImagePipelineConfigurator {
+  private static var didConfigure = false
+
+  static func configure() {
+    guard !didConfigure else { return }
+    didConfigure = true
+
+    ImageCache.shared.costLimit = 160 * 1024 * 1024
+    ImageCache.shared.countLimit = 900
+
+    var config = ImagePipeline.Configuration()
+    if let dataCache = try? DataCache(name: "cl.abraham.orfeo.artwork") {
+      dataCache.sizeLimit = 320 * 1024 * 1024
+      config.dataCache = dataCache
+    }
+    config.isDecompressionEnabled = true
+    ImagePipeline.shared = ImagePipeline(configuration: config)
+  }
+
+  /// Strips volatile Subsonic auth query parameters (`t`, `s`, `u`, `v`, `c`, `f`)
+  /// so cached cover art survives login token salt refreshes and offline launches.
+  static func canonicalImageId(for rawPathOrUrl: String, pixelMax: Int) -> String {
+    guard !rawPathOrUrl.isEmpty else { return "" }
+    if rawPathOrUrl.hasPrefix("/") {
+      return "file://\(rawPathOrUrl)#px=\(pixelMax)"
+    }
+    if rawPathOrUrl.contains("/rest/getCoverArt"),
+      let comps = URLComponents(string: rawPathOrUrl),
+      let items = comps.queryItems,
+      let artId = items.first(where: { $0.name == "id" })?.value,
+      !artId.isEmpty
+    {
+      return "orfeo-cover://\(artId)#px=\(pixelMax)"
+    }
+    return "\(rawPathOrUrl)#px=\(pixelMax)"
+  }
+
+  static func makeRequest(pathOrUrl: String, pointSize: CGFloat, highPriority: Bool = false) -> ImageRequest? {
+    let trimmed = pathOrUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return nil }
+
+    let resolvedURL: URL?
+    if trimmed.hasPrefix("/") {
+      resolvedURL = URL(fileURLWithPath: trimmed)
+    } else {
+      resolvedURL = URL(string: trimmed)
+    }
+    guard let url = resolvedURL else { return nil }
+
+    let scale: CGFloat = 3.0
+    let clampedPoints = max(24, min(pointSize, 512))
+    let pixelMax = Float(clampedPoints * scale)
+    let key = canonicalImageId(for: trimmed, pixelMax: Int(pixelMax))
+    let thumb = ImageRequest.ThumbnailOptions(maxPixelSize: pixelMax)
+
+    return ImageRequest(
+      url: url,
+      priority: highPriority ? .high : .normal,
+      userInfo: [
+        .imageIdKey: key,
+        .thumbnailKey: thumb,
+      ]
+    )
+  }
+}
+
+/// Unified off-main-thread cached artwork view for both local downloaded covers
+/// and remote Navidrome/Subsonic covers. Replaces synchronous `UIImage(contentsOfFile:)`.
+struct OrfeoArtworkView: View, Equatable {
+  let pathOrUrl: String
+  let size: CGFloat
+  var cornerRadius: CGFloat = 8
+  var contentMode: ContentMode = .fill
+  var placeholderIcon: String = "music.note"
+  var highPriority: Bool = false
+
+  static func == (lhs: OrfeoArtworkView, rhs: OrfeoArtworkView) -> Bool {
+    lhs.pathOrUrl == rhs.pathOrUrl
+      && lhs.size == rhs.size
+      && lhs.cornerRadius == rhs.cornerRadius
+      && lhs.placeholderIcon == rhs.placeholderIcon
+  }
+
+  var body: some View {
+    let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+    if let request = OrfeoImagePipelineConfigurator.makeRequest(
+      pathOrUrl: pathOrUrl, pointSize: size, highPriority: highPriority
+    ) {
+      LazyImage(request: request) { state in
+        if let image = state.image {
+          image
+            .resizable()
+            .aspectRatio(contentMode: contentMode)
+        } else {
+          ZStack {
+            Color.white.opacity(0.06)
+            Image(systemName: placeholderIcon)
+              .font(.system(size: max(13, size * 0.34), weight: .medium))
+              .foregroundColor(Color(red: 0.898, green: 0.765, blue: 0.482).opacity(0.65))
+          }
+        }
+      }
+      .frame(width: size, height: size)
+      .clipShape(shape)
+    } else {
+      ZStack {
+        Color.white.opacity(0.06)
+        Image(systemName: placeholderIcon)
+          .font(.system(size: max(13, size * 0.34), weight: .medium))
+          .foregroundColor(Color(red: 0.898, green: 0.765, blue: 0.482).opacity(0.65))
+      }
+      .frame(width: size, height: size)
+      .clipShape(shape)
+    }
+  }
+}
+
+struct AmbientPalette: Equatable {
+  let primary: Color
+  let secondary: Color
+
+  static let fallback = AmbientPalette(
+    primary: Color(red: 0.16, green: 0.13, blue: 0.09),
+    secondary: Color(red: 0.04, green: 0.04, blue: 0.055)
+  )
+}
+
+private final class AmbientPaletteBox: NSObject {
+  let palette: AmbientPalette
+  init(_ palette: AmbientPalette) { self.palette = palette }
+}
+
+final class ArtworkColorExtractor {
+  static let shared = ArtworkColorExtractor()
+  private let cache = NSCache<NSString, AmbientPaletteBox>()
+
+  private init() {
+    cache.countLimit = 240
+  }
+
+  func extractPalette(for pathOrUrl: String, completion: @escaping (AmbientPalette) -> Void) {
+    let key = OrfeoImagePipelineConfigurator.canonicalImageId(for: pathOrUrl, pixelMax: 64)
+    guard !key.isEmpty else {
+      completion(.fallback)
+      return
+    }
+    if let hit = cache.object(forKey: key as NSString) {
+      completion(hit.palette)
+      return
+    }
+    guard let request = OrfeoImagePipelineConfigurator.makeRequest(
+      pathOrUrl: pathOrUrl, pointSize: 40, highPriority: false
+    ) else {
+      completion(.fallback)
+      return
+    }
+
+    Task.detached(priority: .utility) {
+      guard let uiImage = try? await ImagePipeline.shared.image(for: request),
+        let cgImage = uiImage.cgImage
+      else {
+        await MainActor.run { completion(.fallback) }
+        return
+      }
+
+      let palette = Self.sampleColors(from: cgImage)
+      self.cache.setObject(AmbientPaletteBox(palette), forKey: key as NSString)
+      await MainActor.run { completion(palette) }
+    }
+  }
+
+  private static func sampleColors(from cgImage: CGImage) -> AmbientPalette {
+    let width = 12
+    let height = 12
+    var raw = [UInt8](repeating: 0, count: width * height * 4)
+    let colorSpace = CGColorSpaceCreateDeviceRGB()
+    guard let ctx = CGContext(
+      data: &raw,
+      width: width,
+      height: height,
+      bitsPerComponent: 8,
+      bytesPerRow: width * 4,
+      space: colorSpace,
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ) else {
+      return .fallback
+    }
+    ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+
+    var rSumTop: Double = 0, gSumTop: Double = 0, bSumTop: Double = 0, wTop: Double = 0
+    var rSumBot: Double = 0, gSumBot: Double = 0, bSumBot: Double = 0, wBot: Double = 0
+
+    for y in 0..<height {
+      for x in 0..<width {
+        let idx = (y * width + x) * 4
+        let r = Double(raw[idx]) / 255.0
+        let g = Double(raw[idx + 1]) / 255.0
+        let b = Double(raw[idx + 2]) / 255.0
+        let maxC = max(r, max(g, b))
+        let minC = min(r, min(g, b))
+        let sat = maxC > 0 ? (maxC - minC) / maxC : 0
+        // Weight vibrant mid-tone pixels higher than pure black/white
+        let weight = 0.25 + sat * 1.6
+
+        if y < height / 2 {
+          rSumTop += r * weight
+          gSumTop += g * weight
+          bSumTop += b * weight
+          wTop += weight
+        } else {
+          rSumBot += r * weight
+          gSumBot += g * weight
+          bSumBot += b * weight
+          wBot += weight
+        }
+      }
+    }
+
+    func clampDark(_ r: Double, _ g: Double, _ b: Double, maxLum: Double, boost: Double) -> Color {
+      var cr = r * boost
+      var cg = g * boost
+      var cb = b * boost
+      let lum = 0.2126 * cr + 0.7152 * cg + 0.0722 * cb
+      if lum > maxLum, lum > 0.001 {
+        let ratio = maxLum / lum
+        cr *= ratio
+        cg *= ratio
+        cb *= ratio
+      }
+      return Color(
+        red: min(max(cr, 0.03), 0.65),
+        green: min(max(cg, 0.03), 0.65),
+        blue: min(max(cb, 0.04), 0.68)
+      )
+    }
+
+    let r1 = wTop > 0 ? rSumTop / wTop : 0.16
+    let g1 = wTop > 0 ? gSumTop / wTop : 0.13
+    let b1 = wTop > 0 ? bSumTop / wTop : 0.09
+
+    let r2 = wBot > 0 ? rSumBot / wBot : 0.05
+    let g2 = wBot > 0 ? gSumBot / wBot : 0.05
+    let b2 = wBot > 0 ? bSumBot / wBot : 0.07
+
+    return AmbientPalette(
+      primary: clampDark(r1, g1, b1, maxLum: 0.34, boost: 0.92),
+      secondary: clampDark(r2, g2, b2, maxLum: 0.14, boost: 0.55)
+    )
+  }
+}
+
+enum OrfeoHaptics {
+  #if os(iOS) && !targetEnvironment(macCatalyst)
+    private static let lightGen = UIImpactFeedbackGenerator(style: .light)
+    private static let mediumGen = UIImpactFeedbackGenerator(style: .medium)
+    private static let selectionGen = UISelectionFeedbackGenerator()
+    private static let notifyGen = UINotificationFeedbackGenerator()
+  #endif
+
+  static func prepare() {
+    #if os(iOS) && !targetEnvironment(macCatalyst)
+      lightGen.prepare()
+      selectionGen.prepare()
+    #endif
+  }
+
+  static func light() {
+    #if os(iOS) && !targetEnvironment(macCatalyst)
+      lightGen.impactOccurred()
+    #endif
+  }
+
+  static func medium() {
+    #if os(iOS) && !targetEnvironment(macCatalyst)
+      mediumGen.impactOccurred()
+    #endif
+  }
+
+  static func selection() {
+    #if os(iOS) && !targetEnvironment(macCatalyst)
+      selectionGen.selectionChanged()
+    #endif
+  }
+
+  static func success() {
+    #if os(iOS) && !targetEnvironment(macCatalyst)
+      notifyGen.notificationOccurred(.success)
+    #endif
+  }
+}
+
+struct OrfeoToastMessage: Equatable, Identifiable {
+  let id = UUID()
+  let title: String
+  let systemImage: String
+}
+
+final class OrfeoToastCenter: ObservableObject {
+  static let shared = OrfeoToastCenter()
+  @Published var current: OrfeoToastMessage?
+  private var dismissTask: Task<Void, Never>?
+
+  private init() {}
+
+  func show(_ title: String, icon: String = "checkmark.circle.fill") {
+    let msg = OrfeoToastMessage(title: title, systemImage: icon)
+    dismissTask?.cancel()
+    DispatchQueue.main.async {
+      withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+        self.current = msg
+      }
+    }
+    dismissTask = Task { @MainActor in
+      try? await Task.sleep(nanoseconds: 1_900_000_000)
+      guard !Task.isCancelled else { return }
+      withAnimation(.easeOut(duration: 0.22)) {
+        if self.current?.id == msg.id {
+          self.current = nil
+        }
+      }
+    }
+  }
+}
+
+struct OrfeoToastOverlay: View {
+  @ObservedObject private var center = OrfeoToastCenter.shared
+  @AppStorage(UserDefaultsKeys.orfeoAccentPreset) private var accentPreset = "gold"
+
+  var body: some View {
+    if let toast = center.current {
+      let accent = OrfeoTheme.accentColor(for: accentPreset)
+      HStack(spacing: 8) {
+        Image(systemName: toast.systemImage)
+          .font(.system(size: 14, weight: .semibold))
+          .foregroundColor(accent)
+        Text(toast.title)
+          .font(.system(size: 13, weight: .semibold))
+          .foregroundColor(Color(red: 0.96, green: 0.94, blue: 0.89))
+          .lineLimit(1)
+      }
+      .padding(.horizontal, 16)
+      .padding(.vertical, 10)
+      .background(Color(red: 0.09, green: 0.085, blue: 0.105).opacity(0.96))
+      .clipShape(Capsule())
+      .overlay(Capsule().stroke(accent.opacity(0.38), lineWidth: 0.9))
+      .shadow(color: .black.opacity(0.5), radius: 12, x: 0, y: 5)
+      .transition(.move(edge: .bottom).combined(with: .opacity))
+      .allowsHitTesting(false)
+    }
+  }
+}
+
+/// Spotify-style horizontal row swipe modifier that coexists smoothly with
+/// vertical `ScrollView` + `LazyVStack` scrolling:
+/// - Swipe Right: Add to Queue (`text.badge.plus`) with haptic + toast
+/// - Swipe Left: Favorite (`heart.fill`) toggle with haptic + toast
+struct SpotifySwipeRow: ViewModifier {
+  var onQueue: () -> Void
+  var onSecondary: (() -> Void)? = nil
+  var secondaryIcon: String = "heart.fill"
+
+  @State private var offsetX: CGFloat = 0
+  @State private var isHorizontalLock: Bool = false
+  @State private var crossedThreshold: Bool = false
+
+  private let triggerThreshold: CGFloat = 62
+
+  func body(content: Content) -> some View {
+    ZStack {
+      if offsetX != 0 {
+        HStack {
+          if offsetX > 0 {
+            HStack(spacing: 6) {
+              Image(systemName: "text.badge.plus")
+                .font(.system(size: 15, weight: .bold))
+              if offsetX >= triggerThreshold {
+                Text("En cola")
+                  .font(.system(size: 11, weight: .bold))
+              }
+            }
+            .foregroundColor(.black)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(
+              Capsule().fill(
+                offsetX >= triggerThreshold
+                  ? Color(red: 0.25, green: 0.82, blue: 0.54)
+                  : Color(red: 0.898, green: 0.765, blue: 0.482).opacity(0.85)
+              )
+            )
+            .scaleEffect(offsetX >= triggerThreshold ? 1.05 : 0.92)
+            .padding(.leading, 16)
+          }
+          Spacer()
+          if offsetX < 0, onSecondary != nil {
+            Image(systemName: secondaryIcon)
+              .font(.system(size: 15, weight: .bold))
+              .foregroundColor(.white)
+              .padding(9)
+              .background(
+                Circle().fill(
+                  abs(offsetX) >= triggerThreshold
+                    ? Color(red: 0.89, green: 0.31, blue: 0.35)
+                    : Color.white.opacity(0.2)
+                )
+              )
+              .scaleEffect(abs(offsetX) >= triggerThreshold ? 1.08 : 0.92)
+              .padding(.trailing, 16)
+          }
+        }
+      }
+
+      content
+        .offset(x: offsetX)
+        .simultaneousGesture(
+          DragGesture(minimumDistance: 24, coordinateSpace: .local)
+            .onChanged { value in
+              let dx = value.translation.width
+              let dy = value.translation.height
+              if !isHorizontalLock {
+                guard abs(dx) > abs(dy) * 1.75 else { return }
+                isHorizontalLock = true
+              }
+              if dx < 0 && onSecondary == nil {
+                offsetX = 0
+                return
+              }
+              let damped = dx > 0 ? min(dx * 0.78, 96) : max(dx * 0.78, -96)
+              let nowCrossed = abs(damped) >= triggerThreshold
+              if nowCrossed && !crossedThreshold {
+                crossedThreshold = true
+                OrfeoHaptics.medium()
+              } else if !nowCrossed && crossedThreshold {
+                crossedThreshold = false
+              }
+              offsetX = damped
+            }
+            .onEnded { _ in
+              guard isHorizontalLock else { return }
+              let finalX = offsetX
+              isHorizontalLock = false
+              crossedThreshold = false
+              withAnimation(.spring(response: 0.3, dampingFraction: 0.78)) {
+                offsetX = 0
+              }
+              if finalX >= triggerThreshold {
+                onQueue()
+              } else if finalX <= -triggerThreshold, let onSecondary {
+                onSecondary()
+              }
+            }
+        )
+    }
+  }
+}
+
+extension View {
+  func spotifySwipeActions(
+    onQueue: @escaping () -> Void,
+    onSecondary: (() -> Void)? = nil,
+    secondaryIcon: String = "heart.fill"
+  ) -> some View {
+    modifier(
+      SpotifySwipeRow(
+        onQueue: onQueue,
+        onSecondary: onSecondary,
+        secondaryIcon: secondaryIcon
+      )
+    )
+  }
+}
+
+/// Compact per-track download indicator shared across SongsView, Album SongView,
+/// PlaylistDetailView, and LikedSongsView.
+struct TrackDownloadBadge: View {
+  let isDownloaded: Bool
+  let downloadItem: DownloadItem?
+  let accent: Color
+
+  var body: some View {
+    if let item = downloadItem, item.status == .downloading || item.status == .queued || item.status == .idle {
+      if item.status == .downloading {
+        ZStack {
+          Circle()
+            .stroke(Color.white.opacity(0.18), lineWidth: 2)
+          Circle()
+            .trim(from: 0, to: CGFloat(min(max(item.progress / 100.0, 0.05), 1.0)))
+            .stroke(accent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+            .rotationEffect(.degrees(-90))
+        }
+        .frame(width: 14, height: 14)
+      } else {
+        Image(systemName: "arrow.down.circle.dotted")
+          .font(.system(size: 13, weight: .semibold))
+          .foregroundColor(accent.opacity(0.8))
+      }
+    } else if isDownloaded {
+      Image(systemName: "arrow.down.circle.fill")
+        .font(.system(size: 13))
+        .foregroundColor(accent)
+    }
   }
 }
