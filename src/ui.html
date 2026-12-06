@@ -64,6 +64,14 @@
   @keyframes spin { to { transform:rotate(360deg); } }
   .loading-title { font-size:1.05rem; font-weight:700; margin-bottom:6px; }
   .loading-sub { font-size:0.86rem; color:var(--muted); min-height:20px; }
+  .cont-actions { display:flex; gap:6px; margin-top:7px; }
+  .cont-mini-btn { flex:1; padding:4px 6px; font-size:0.72rem; border-radius:6px; background:#1b2338; border:1px solid #2b385a; color:#cbd5e1; cursor:pointer; }
+  .cont-mini-btn:hover { background:#273452; color:#fff; }
+  .cont-mini-btn.next { background:rgba(59,130,246,.2); border-color:rgba(59,130,246,.5); color:#93c5fd; }
+  .now-playing-bar { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); z-index:85; background:rgba(15,21,36,.95); backdrop-filter:blur(12px); border:1px solid #2b3a60; border-radius:14px; padding:10px 16px; display:none; align-items:center; gap:14px; box-shadow:0 14px 38px rgba(0,0,0,.65); max-width:min(680px,94vw); }
+  .np-info { display:flex; flex-direction:column; gap:2px; min-width:0; }
+  .np-title { font-size:0.88rem; font-weight:700; color:#f8fafc; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:300px; }
+  .np-sub { font-size:0.76rem; color:#93c5fd; }
   .hidden { display:none !important; }
 </style>
 </head>
@@ -95,6 +103,15 @@
 
   <div id="statusLine" class="section-title" style="color:var(--muted);font-size:0.9rem;font-weight:600"></div>
   <div id="grid" class="grid"></div>
+</div>
+
+<div id="nowPlayingBar" class="now-playing-bar">
+  <div class="np-info">
+    <div id="npTitle" class="np-title">Reproduciendo...</div>
+    <div id="npSub" class="np-sub">00:00</div>
+  </div>
+  <button id="npNextBtn" class="primary" style="padding:7px 12px;font-size:0.8rem" onclick="skipNextEpisode()">⏭ Siguiente episodio</button>
+  <button style="padding:7px 10px;font-size:0.8rem;background:#261a24;border-color:#5b2b3d;color:#fda4af" onclick="stopPlayback()">⏹ Cerrar</button>
 </div>
 
 <div id="modalBg" class="modal-bg" onclick="if(event.target===this) closeModal()">
@@ -191,6 +208,12 @@ async function loadHistory() {
     historyMap[it.id] = it;
     const pct = it.duration_sec > 10 ? Math.min(100, Math.round((it.position_sec / it.duration_sec) * 100)) : 8;
     const epTag = it.kind === 'series' && it.season ? `T${it.season} · E${it.episode} · ` : '';
+    const seriesBtns = it.kind === 'series'
+      ? `<div class="cont-actions">
+           <button class="cont-mini-btn" onclick="event.stopPropagation(); openSeriesFromHistory('${it.id}')">📺 Episodios</button>
+           <button class="cont-mini-btn next" onclick="event.stopPropagation(); playNextFromHistory('${it.id}')">⏭ Sig.</button>
+         </div>`
+      : '';
     const card = document.createElement('div');
     card.className = 'cont-card';
     card.onclick = () => triggerWatch({
@@ -204,10 +227,123 @@ async function loadHistory() {
       <div class="info">
         <div class="title">${it.title}</div>
         <div class="year">${epTag}${it.position_sec > 10 ? 'Continuar ' + fmtTime(it.position_sec) : 'Retomar'}</div>
+        ${seriesBtns}
       </div>`;
     row.appendChild(card);
   }
 }
+
+function openSeriesFromHistory(id) {
+  const it = historyMap[id];
+  if (!it) return;
+  openItem('series', { id: it.id, name: it.title, poster: it.poster });
+}
+
+async function playNextFromHistory(id) {
+  const it = historyMap[id];
+  if (!it) return;
+  showLoader(`${it.title} · Siguiente episodio`, it.poster || '');
+  try {
+    const r = await fetch('/local/next_episode', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        series_id: it.id,
+        title: it.title,
+        poster: it.poster || '',
+        season: it.season || 1,
+        episode: it.episode || 1
+      })
+    });
+    const d = await r.json();
+    clearInterval(loadingTimer);
+    if (d.ok) {
+      document.getElementById('loadingSub').textContent = `✅ Reproduciendo ${d.title || 'siguiente episodio'}.`;
+      setTimeout(() => { hideLoader(); loadHistory(); refreshNowPlaying(); }, 900);
+    } else {
+      document.getElementById('loadingSpinner').classList.add('hidden');
+      document.getElementById('loadingSub').textContent = d.error || 'No se encontró el siguiente episodio.';
+      document.getElementById('loadingCloseBtn').classList.remove('hidden');
+    }
+  } catch (e) {
+    clearInterval(loadingTimer);
+    document.getElementById('loadingSpinner').classList.add('hidden');
+    document.getElementById('loadingSub').textContent = 'Error de conexión local.';
+    document.getElementById('loadingCloseBtn').classList.remove('hidden');
+  }
+}
+
+async function skipNextEpisode() {
+  const btn = document.getElementById('npNextBtn');
+  if (btn) btn.disabled = true;
+  showLoader('Cargando siguiente episodio...', '');
+  try {
+    const r = await fetch('/local/next_episode', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({})
+    });
+    const d = await r.json();
+    clearInterval(loadingTimer);
+    if (d.ok) {
+      document.getElementById('loadingSub').textContent = `✅ ${d.title || 'Siguiente episodio listo'}.`;
+      setTimeout(() => { hideLoader(); loadHistory(); refreshNowPlaying(); }, 900);
+    } else {
+      document.getElementById('loadingSpinner').classList.add('hidden');
+      document.getElementById('loadingSub').textContent = d.error || 'No hay siguiente episodio.';
+      document.getElementById('loadingCloseBtn').classList.remove('hidden');
+    }
+  } catch (e) {
+    clearInterval(loadingTimer);
+    document.getElementById('loadingSpinner').classList.add('hidden');
+    document.getElementById('loadingSub').textContent = 'Error de conexión local.';
+    document.getElementById('loadingCloseBtn').classList.remove('hidden');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function stopPlayback() {
+  try { await fetch('/local/stop_mpv', { method: 'POST' }); } catch (_) {}
+  document.getElementById('nowPlayingBar').style.display = 'none';
+  setTimeout(loadHistory, 350);
+}
+
+let lastNpActive = false;
+async function refreshNowPlaying() {
+  try {
+    const r = await fetch('/local/now_playing', { cache: 'no-store' });
+    const d = await r.json();
+    const bar = document.getElementById('nowPlayingBar');
+    if (d.running) {
+      lastNpActive = true;
+      bar.style.display = 'flex';
+      const epStr = d.kind === 'series' && d.season ? `T${d.season} · E${d.episode} — ` : '';
+      document.getElementById('npTitle').textContent = d.title || 'Reproduciendo';
+      const posStr = fmtTime(d.position_sec || 0);
+      const durStr = d.duration_sec > 10 ? ` / ${fmtTime(d.duration_sec)}` : '';
+      document.getElementById('npSub').textContent = `${epStr}${posStr}${durStr} (Shift+N en mpv para saltar)`;
+      document.getElementById('npNextBtn').style.display = d.kind === 'series' ? 'inline-block' : 'none';
+    } else {
+      bar.style.display = 'none';
+      if (lastNpActive) {
+        lastNpActive = false;
+        loadHistory();
+      }
+    }
+  } catch (_) {}
+}
+
+window.addEventListener('focus', () => { loadHistory(); refreshNowPlaying(); });
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) { loadHistory(); refreshNowPlaying(); }
+});
+setInterval(() => {
+  if (!document.hidden) {
+    refreshNowPlaying();
+    if (lastNpActive) loadHistory();
+  }
+}, 3000);
 
 async function removeHistory(id) {
   await fetch(`/local/history/${encodeURIComponent(id)}`, { method: 'DELETE' });
@@ -398,7 +534,7 @@ async function triggerWatch(payload) {
     if (d.ok) {
       document.getElementById('loadingSub').textContent = `✅ Reproductor abierto (opción #${d.attempt}).`;
       if (stEl) stEl.textContent = `✅ Reproduciendo (opción #${d.attempt}).`;
-      setTimeout(() => { hideLoader(); loadHistory(); }, 1100);
+      setTimeout(() => { hideLoader(); loadHistory(); refreshNowPlaying(); }, 900);
     } else {
       document.getElementById('loadingSpinner').classList.add('hidden');
       document.getElementById('loadingSub').textContent = d.error || 'No se pudo iniciar la reproducción.';

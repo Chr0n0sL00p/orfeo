@@ -16,6 +16,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 #[cfg(unix)]
@@ -113,6 +114,20 @@ fn update_history_progress(id: &str, pos: f64, dur: f64) {
     }
 }
 
+#[derive(Clone, Debug, Serialize, Default)]
+struct NowPlaying {
+    running: bool,
+    id: String,
+    kind: String,
+    title: String,
+    poster: String,
+    target_id: String,
+    season: Option<u32>,
+    episode: Option<u32>,
+    position_sec: f64,
+    duration_sec: f64,
+}
+
 #[derive(Clone)]
 struct ClientState {
     gateway_url: String,
@@ -121,6 +136,9 @@ struct ClientState {
     token: Arc<Mutex<Option<String>>>,
     providers: Arc<Mutex<Vec<String>>>,
     http: Client,
+    now_playing: Arc<tokio::sync::Mutex<Option<NowPlaying>>>,
+    tracker_gen: Arc<AtomicU64>,
+    next_in_flight: Arc<tokio::sync::Mutex<bool>>,
 }
 
 #[derive(Deserialize)]
@@ -128,7 +146,7 @@ struct LocalLoginReq {
     license_key: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct WatchReq {
     id: String,
     kind: String,
@@ -138,6 +156,15 @@ struct WatchReq {
     season: Option<u32>,
     episode: Option<u32>,
     resume_sec: Option<f64>,
+}
+
+#[derive(Deserialize, Default)]
+struct NextEpisodeReq {
+    series_id: Option<String>,
+    title: Option<String>,
+    poster: Option<String>,
+    season: Option<u32>,
+    episode: Option<u32>,
 }
 
 fn urlencoding_simple(s: &str) -> String {
@@ -404,17 +431,19 @@ async fn handle_delete_history(State(st): State<Arc<ClientState>>, Path(id): Pat
     Json(json!({"ok": true})).into_response()
 }
 
-async fn query_mpv_ipc(query: &[u8]) -> Option<(String, String)> {
+async fn send_mpv_ipc(query: &[u8], lines_to_read: usize) -> Option<Vec<String>> {
     #[cfg(unix)]
     {
         let mut stream = UnixStream::connect(MPV_SOCK).await.ok()?;
         stream.write_all(query).await.ok()?;
         let mut reader = BufReader::new(stream);
-        let mut l1 = String::new();
-        let mut l2 = String::new();
-        let _ = tokio::time::timeout(std::time::Duration::from_secs(2), reader.read_line(&mut l1)).await;
-        let _ = tokio::time::timeout(std::time::Duration::from_secs(2), reader.read_line(&mut l2)).await;
-        Some((l1, l2))
+        let mut out = Vec::with_capacity(lines_to_read);
+        for _ in 0..lines_to_read {
+            let mut line = String::new();
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(2), reader.read_line(&mut line)).await;
+            out.push(line);
+        }
+        Some(out)
     }
     #[cfg(windows)]
     {
@@ -422,49 +451,105 @@ async fn query_mpv_ipc(query: &[u8]) -> Option<(String, String)> {
         let mut stream = ClientOptions::new().open(MPV_SOCK).ok()?;
         stream.write_all(query).await.ok()?;
         let mut reader = BufReader::new(stream);
-        let mut l1 = String::new();
-        let mut l2 = String::new();
-        let _ = tokio::time::timeout(std::time::Duration::from_secs(2), reader.read_line(&mut l1)).await;
-        let _ = tokio::time::timeout(std::time::Duration::from_secs(2), reader.read_line(&mut l2)).await;
-        Some((l1, l2))
+        let mut out = Vec::with_capacity(lines_to_read);
+        for _ in 0..lines_to_read {
+            let mut line = String::new();
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(2), reader.read_line(&mut line)).await;
+            out.push(line);
+        }
+        Some(out)
     }
 }
 
-fn spawn_mpv_progress_tracker(st: Arc<ClientState>, history_id: String) {
+fn spawn_mpv_progress_tracker(st: Arc<ClientState>, history_id: String, gen_id: u64) {
     tokio::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-        let query = b"{\"command\":[\"get_property\",\"time-pos\"]}\n{\"command\":[\"get_property\",\"duration\"]}\n";
-        for _ in 0..7200 {
-            let Some((l1, l2)) = query_mpv_ipc(query).await else {
+        tokio::time::sleep(std::time::Duration::from_millis(1800)).await;
+        let query = b"{\"command\":[\"get_property\",\"time-pos\"]}\n{\"command\":[\"get_property\",\"duration\"]}\n{\"command\":[\"get_property\",\"eof-reached\"]}\n";
+        let mut last_pos = 0.0_f64;
+        let mut last_dur = 0.0_f64;
+        let mut eof_hit = false;
+        let mut ticks = 0u32;
+
+        for _ in 0..28800 {
+            if st.tracker_gen.load(Ordering::Relaxed) != gen_id {
+                return;
+            }
+            let Some(lines) = send_mpv_ipc(query, 3).await else {
                 break;
             };
+            let pos = lines.first().and_then(|s| serde_json::from_str::<Value>(s).ok()).and_then(|v| v["data"].as_f64());
+            let dur = lines.get(1).and_then(|s| serde_json::from_str::<Value>(s).ok()).and_then(|v| v["data"].as_f64()).unwrap_or(0.0);
+            let eof = lines.get(2).and_then(|s| serde_json::from_str::<Value>(s).ok()).and_then(|v| v["data"].as_bool()).unwrap_or(false);
 
-            let pos = serde_json::from_str::<Value>(&l1).ok().and_then(|v| v["data"].as_f64());
-            let dur = serde_json::from_str::<Value>(&l2).ok().and_then(|v| v["data"].as_f64()).unwrap_or(0.0);
             if let Some(p) = pos {
-                if p > 5.0 {
-                    update_history_progress(&history_id, p, dur);
-                    if let Some(updated) = load_history().into_iter().find(|x| x.id == history_id) {
-                        sync_history_item_remote(&st, &updated).await;
+                if p > 1.0 {
+                    last_pos = p;
+                    if dur > 10.0 {
+                        last_dur = dur;
+                    }
+                    {
+                        let mut np = st.now_playing.lock().await;
+                        if let Some(cur) = np.as_mut() {
+                            if cur.id == history_id {
+                                cur.position_sec = last_pos;
+                                if last_dur > 10.0 {
+                                    cur.duration_sec = last_dur;
+                                }
+                            }
+                        }
+                    }
+                    update_history_progress(&history_id, last_pos, last_dur);
+                    if ticks % 4 == 0 {
+                        if let Some(updated) = load_history().into_iter().find(|x| x.id == history_id) {
+                            sync_history_item_remote(&st, &updated).await;
+                        }
                     }
                 }
             }
-            tokio::time::sleep(std::time::Duration::from_secs(6)).await;
+
+            if eof || (last_dur > 60.0 && last_pos >= last_dur - 12.0) {
+                eof_hit = true;
+                break;
+            }
+            ticks = ticks.wrapping_add(1);
+            tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+        }
+
+        if st.tracker_gen.load(Ordering::Relaxed) != gen_id {
+            return;
+        }
+
+        if last_pos > 1.0 {
+            update_history_progress(&history_id, last_pos, last_dur);
+            if let Some(updated) = load_history().into_iter().find(|x| x.id == history_id) {
+                sync_history_item_remote(&st, &updated).await;
+            }
+        }
+
+        let is_series = {
+            let np = st.now_playing.lock().await;
+            np.as_ref().map(|c| c.kind == "series" && c.id == history_id).unwrap_or(false)
+        };
+
+        if eof_hit && is_series {
+            let _ = trigger_next_episode_internal(&st, NextEpisodeReq::default(), true).await;
+            return;
+        }
+
+        let mut np = st.now_playing.lock().await;
+        if let Some(cur) = np.as_mut() {
+            if cur.id == history_id {
+                cur.running = false;
+            }
         }
     });
 }
 
-/// 1-Click "Ver": verifica cuenta en Odiseo, busca fuentes directo desde el cliente,
-/// aplica filtrado Zero-Trust y failover automático (1ª -> 2ª -> 3ª...) hasta abrir mpv.
-async fn handle_local_watch(
-    State(st): State<Arc<ClientState>>,
-    Json(req): Json<WatchReq>,
-) -> Response {
-    if let Err(err) = verify_account_live(&st).await {
-        return err.into_response();
-    }
-
-    let kind_clean = if req.kind == "series" { "series" } else { "movie" };
+async fn resolve_stream_url(
+    st: &Arc<ClientState>,
+    kind_clean: &str,
+    target_id: &str,
+) -> Result<(String, usize), (StatusCode, String)> {
     let providers = st.providers.lock().unwrap().clone();
     let active_providers = if providers.is_empty() {
         vec![
@@ -486,10 +571,9 @@ async fn handle_local_watch(
         [".mkv", ".mp4", ".avi", ".webm", ".mov", ".m4v"].iter().any(|ext| low.ends_with(ext))
     };
 
-    // 1. Recolectar candidatos directo desde los proveedores (0 carga en Odiseo)
     let mut candidates: Vec<(i64, Value)> = Vec::new();
     for base in &active_providers {
-        let url = format!("{}/stream/{}/{}.json", base.trim_end_matches('/'), kind_clean, req.target_id);
+        let url = format!("{}/stream/{}/{}.json", base.trim_end_matches('/'), kind_clean, target_id);
         if let Ok(resp) = st.http.get(&url).timeout(std::time::Duration::from_secs(10)).send().await {
             if resp.status().is_success() {
                 if let Ok(v) = resp.json::<Value>().await {
@@ -508,7 +592,7 @@ async fn handle_local_watch(
     }
 
     if candidates.is_empty() {
-        return (StatusCode::NOT_FOUND, Json(json!({"ok": false, "error": "No se encontraron fuentes disponibles para este título."}))).into_response();
+        return Err((StatusCode::NOT_FOUND, "No se encontraron fuentes disponibles para este título.".to_string()));
     }
 
     candidates.sort_by(|a, b| b.0.cmp(&a.0));
@@ -522,7 +606,6 @@ async fn handle_local_watch(
     ];
     let tr_qs: String = trackers.iter().map(|t| format!("&tr={}", t)).collect();
 
-    // 1.5 Limpiar torrents anteriores en rqbit para dedicar 100% del ancho de banda al video actual
     if let Ok(resp) = st
         .http
         .get(format!("{}/torrents", st.rqbit_url))
@@ -546,7 +629,6 @@ async fn handle_local_watch(
         }
     }
 
-    // 2. Failover automático: probar 1ª opción -> 2ª -> 3ª... hasta 6 intentos
     let mut chosen_play_url: Option<String> = None;
     let mut attempt_num = 0usize;
 
@@ -562,40 +644,21 @@ async fn handle_local_watch(
         };
         let magnet = format!("magnet:?xt=urn:btih:{}{}", ih, tr_qs);
 
-        // Zero-Trust Fase 1: list_only en memoria sin tocar disco
         let list_url = format!("{}/torrents?list_only=true", st.rqbit_url);
-        let Ok(list_resp) = st
-            .http
-            .post(&list_url)
-            .timeout(std::time::Duration::from_secs(14))
-            .body(magnet.clone())
-            .send()
-            .await
-        else {
+        let Ok(list_resp) = st.http.post(&list_url).timeout(std::time::Duration::from_secs(14)).body(magnet.clone()).send().await else {
             continue;
         };
         if !list_resp.status().is_success() {
             continue;
         }
-        let Ok(meta_json) = list_resp.json::<Value>().await else {
-            continue;
-        };
-        let Some(files) = meta_json["details"]["files"].as_array() else {
-            continue;
-        };
-
-        // Si contiene cualquier ejecutable sospechoso, descartar y pasar a la siguiente opción
+        let Ok(meta_json) = list_resp.json::<Value>().await else { continue; };
+        let Some(files) = meta_json["details"]["files"].as_array() else { continue; };
         if files.iter().any(|f| f["name"].as_str().map(is_dangerous).unwrap_or(false)) {
             continue;
         }
 
         let mut chosen_idx: usize = cand["fileIdx"].as_u64().unwrap_or(0) as usize;
-        let req_valid = files
-            .get(chosen_idx)
-            .and_then(|f| f["name"].as_str())
-            .map(is_video)
-            .unwrap_or(false);
-
+        let req_valid = files.get(chosen_idx).and_then(|f| f["name"].as_str()).map(is_video).unwrap_or(false);
         if !req_valid {
             if let Some((idx, _)) = files
                 .iter()
@@ -609,16 +672,8 @@ async fn handle_local_watch(
             }
         }
 
-        // Zero-Trust Fase 2: only_files exclusivo para el video
         let add_url = format!("{}/torrents?overwrite=true&only_files={}", st.rqbit_url, chosen_idx);
-        let Ok(add_resp) = st
-            .http
-            .post(&add_url)
-            .timeout(std::time::Duration::from_secs(18))
-            .body(magnet)
-            .send()
-            .await
-        else {
+        let Ok(add_resp) = st.http.post(&add_url).timeout(std::time::Duration::from_secs(18)).body(magnet).send().await else {
             continue;
         };
         if !add_resp.status().is_success() {
@@ -632,15 +687,23 @@ async fn handle_local_watch(
         }
     }
 
-    let Some(play_url) = chosen_play_url else {
-        return (
+    match chosen_play_url {
+        Some(u) => Ok((u, attempt_num)),
+        None => Err((
             StatusCode::BAD_GATEWAY,
-            Json(json!({"ok": false, "error": "No se pudo conectar con ninguna de las mejores fuentes disponibles. Intenta de nuevo en unos segundos."})),
-        )
-            .into_response();
-    };
+            "No se pudo conectar con ninguna de las mejores fuentes disponibles. Intenta de nuevo en unos segundos.".to_string(),
+        )),
+    }
+}
 
-    // 3. Guardar en "Seguir viendo" y abrir mpv con IPC + reanudación
+async fn start_or_load_mpv(
+    st: &Arc<ClientState>,
+    req: WatchReq,
+    play_url: String,
+    attempt_num: usize,
+    reuse_mpv: bool,
+) -> Result<Value, (StatusCode, String)> {
+    let kind_clean = if req.kind == "series" { "series" } else { "movie" };
     let now_ts = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -651,7 +714,7 @@ async fn handle_local_watch(
         id: req.id.clone(),
         kind: kind_clean.to_string(),
         title: req.title.clone(),
-        poster: req.poster.unwrap_or_default(),
+        poster: req.poster.clone().unwrap_or_default(),
         target_id: req.target_id.clone(),
         season: req.season,
         episode: req.episode,
@@ -660,7 +723,44 @@ async fn handle_local_watch(
         updated_at: now_ts,
     };
     upsert_history(item.clone());
-    sync_history_item_remote(&st, &item).await;
+    sync_history_item_remote(st, &item).await;
+
+    {
+        let mut np = st.now_playing.lock().await;
+        *np = Some(NowPlaying {
+            running: true,
+            id: req.id.clone(),
+            kind: kind_clean.to_string(),
+            title: req.title.clone(),
+            poster: req.poster.clone().unwrap_or_default(),
+            target_id: req.target_id.clone(),
+            season: req.season,
+            episode: req.episode,
+            position_sec: resume_pos,
+            duration_sec: 0.0,
+        });
+    }
+
+    let gen_id = st.tracker_gen.fetch_add(1, Ordering::Relaxed) + 1;
+    let display_title = if kind_clean == "series" {
+        format!("{} (T{}·E{})", req.title, req.season.unwrap_or(1), req.episode.unwrap_or(1))
+    } else {
+        req.title.clone()
+    };
+
+    if reuse_mpv {
+        let load_cmd = json!({
+            "command": ["loadfile", play_url, "replace"]
+        });
+        let title_cmd = json!({
+            "command": ["set_property", "force-media-title", display_title]
+        });
+        let payload = format!("{}\n{}\n", load_cmd, title_cmd);
+        if send_mpv_ipc(payload.as_bytes(), 2).await.is_some() {
+            spawn_mpv_progress_tracker(Arc::clone(st), req.id.clone(), gen_id);
+            return Ok(json!({"ok": true, "attempt": attempt_num, "stream_url": play_url, "title": display_title, "reused_window": true}));
+        }
+    }
 
     #[cfg(unix)]
     let _ = fs::remove_file(MPV_SOCK);
@@ -669,14 +769,24 @@ async fn handle_local_watch(
         .ok()
         .and_then(|p| p.parent().map(|d| d.to_path_buf()))
         .unwrap_or_else(|| PathBuf::from("."));
+    let input_conf_path = std::env::temp_dir().join("aegis_pro_input.conf");
+    let _ = fs::write(
+        &input_conf_path,
+        "SHIFT+n run \"curl\" \"-s\" \"-X\" \"POST\" \"http://127.0.0.1:4610/local/next_episode\"\n",
+    );
+
     let mut args = vec![
         "--hwdec=auto-safe".to_string(),
         "--cache=yes".to_string(),
         "--cache-secs=10".to_string(),
         "--demuxer-max-bytes=80MiB".to_string(),
         "--force-window=immediate".to_string(),
+        "--keep-open=no".to_string(),
+        "--no-terminal".to_string(),
+        format!("--input-conf={}", input_conf_path.display()),
         format!("--input-ipc-server={}", MPV_SOCK),
-        format!("--force-media-title={}", req.title),
+        format!("--force-media-title={}", display_title),
+        format!("--title=Aegis Pro — {}", display_title),
     ];
     let mpv_cfg = exe_dir.join("mpv-config");
     if mpv_cfg.is_dir() {
@@ -709,11 +819,178 @@ async fn handle_local_watch(
 
     match cmd.spawn() {
         Ok(_) => {
-            spawn_mpv_progress_tracker(Arc::clone(&st), req.id);
-            Json(json!({"ok": true, "attempt": attempt_num, "stream_url": play_url})).into_response()
+            spawn_mpv_progress_tracker(Arc::clone(st), req.id.clone(), gen_id);
+            Ok(json!({"ok": true, "attempt": attempt_num, "stream_url": play_url, "title": display_title}))
         }
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"ok": false, "error": format!("Error iniciando mpv: {}", e)}))).into_response(),
+        Err(e) => Err((StatusCode::INTERNAL_SERVER_ERROR, format!("Error iniciando mpv: {}", e))),
     }
+}
+
+async fn resolve_next_episode_req(
+    st: &Arc<ClientState>,
+    series_id: &str,
+    cur_season: u32,
+    cur_episode: u32,
+    base_title: &str,
+    poster: &str,
+) -> Result<WatchReq, String> {
+    let url = format!("https://v3-cinemeta.strem.io/meta/series/{}.json", series_id);
+    if let Ok(resp) = st.http.get(&url).timeout(std::time::Duration::from_secs(8)).send().await {
+        if let Ok(v) = resp.json::<Value>().await {
+            if let Some(videos) = v["meta"]["videos"].as_array() {
+                let mut eps: Vec<(u32, u32, String)> = videos
+                    .iter()
+                    .filter_map(|ep| {
+                        let s = ep["season"].as_u64().unwrap_or(1) as u32;
+                        let e = ep["episode"].as_u64()? as u32;
+                        let t = ep["title"].as_str().unwrap_or("").to_string();
+                        if s == 0 {
+                            return None;
+                        }
+                        Some((s, e, t))
+                    })
+                    .collect();
+                eps.sort_by_key(|x| (x.0, x.1));
+                if let Some((ns, ne, _)) = eps
+                    .into_iter()
+                    .find(|(s, e, _)| (*s > cur_season) || (*s == cur_season && *e > cur_episode))
+                {
+                    let target_id = format!("{}:{}:{}", series_id, ns, ne);
+                    return Ok(WatchReq {
+                        id: series_id.to_string(),
+                        kind: "series".to_string(),
+                        title: base_title.to_string(),
+                        poster: Some(poster.to_string()),
+                        target_id,
+                        season: Some(ns),
+                        episode: Some(ne),
+                        resume_sec: Some(0.0),
+                    });
+                }
+                return Err("Ya llegaste al último episodio disponible de esta serie.".to_string());
+            }
+        }
+    }
+
+    let ne = cur_episode + 1;
+    Ok(WatchReq {
+        id: series_id.to_string(),
+        kind: "series".to_string(),
+        title: base_title.to_string(),
+        poster: Some(poster.to_string()),
+        target_id: format!("{}:{}:{}", series_id, cur_season, ne),
+        season: Some(cur_season),
+        episode: Some(ne),
+        resume_sec: Some(0.0),
+    })
+}
+
+async fn trigger_next_episode_internal(
+    st: &Arc<ClientState>,
+    req: NextEpisodeReq,
+    reuse_mpv: bool,
+) -> Result<Value, (StatusCode, String)> {
+    {
+        let mut guard = st.next_in_flight.lock().await;
+        if *guard {
+            return Err((StatusCode::CONFLICT, "Ya se está cargando el siguiente episodio.".to_string()));
+        }
+        *guard = true;
+    }
+
+    let np_snap = st.now_playing.lock().await.clone();
+    let (series_id, cur_s, cur_e, base_title, poster) = if let Some(sid) = req.series_id {
+        (
+            sid,
+            req.season.unwrap_or(1),
+            req.episode.unwrap_or(1),
+            req.title.unwrap_or_else(|| "Serie".to_string()),
+            req.poster.unwrap_or_default(),
+        )
+    } else if let Some(np) = np_snap {
+        if np.kind != "series" {
+            *st.next_in_flight.lock().await = false;
+            return Err((StatusCode::BAD_REQUEST, "El título actual es una película.".to_string()));
+        }
+        (
+            np.id,
+            np.season.unwrap_or(1),
+            np.episode.unwrap_or(1),
+            np.title,
+            np.poster,
+        )
+    } else {
+        *st.next_in_flight.lock().await = false;
+        return Err((StatusCode::BAD_REQUEST, "No hay ninguna serie activa.".to_string()));
+    };
+
+    let next_req = match resolve_next_episode_req(st, &series_id, cur_s, cur_e, &base_title, &poster).await {
+        Ok(r) => r,
+        Err(msg) => {
+            *st.next_in_flight.lock().await = false;
+            return Err((StatusCode::NOT_FOUND, msg));
+        }
+    };
+
+    let res = match resolve_stream_url(st, "series", &next_req.target_id).await {
+        Ok((play_url, attempt_num)) => start_or_load_mpv(st, next_req, play_url, attempt_num, reuse_mpv).await,
+        Err(e) => Err(e),
+    };
+
+    *st.next_in_flight.lock().await = false;
+    res
+}
+
+async fn handle_local_watch(
+    State(st): State<Arc<ClientState>>,
+    Json(req): Json<WatchReq>,
+) -> Response {
+    if let Err(err) = verify_account_live(&st).await {
+        return err.into_response();
+    }
+    let kind_clean = if req.kind == "series" { "series" } else { "movie" };
+    let reuse = {
+        let np = st.now_playing.lock().await;
+        np.as_ref().map(|c| c.running).unwrap_or(false)
+    };
+    match resolve_stream_url(&st, kind_clean, &req.target_id).await {
+        Ok((play_url, attempt_num)) => match start_or_load_mpv(&st, req, play_url, attempt_num, reuse).await {
+            Ok(v) => Json(v).into_response(),
+            Err((code, msg)) => (code, Json(json!({"ok": false, "error": msg}))).into_response(),
+        },
+        Err((code, msg)) => (code, Json(json!({"ok": false, "error": msg}))).into_response(),
+    }
+}
+
+async fn handle_now_playing(State(st): State<Arc<ClientState>>) -> Response {
+    let np = st.now_playing.lock().await.clone().unwrap_or_default();
+    Json(np).into_response()
+}
+
+async fn handle_next_episode(
+    State(st): State<Arc<ClientState>>,
+    Json(req): Json<NextEpisodeReq>,
+) -> Response {
+    if let Err(err) = verify_account_live(&st).await {
+        return err.into_response();
+    }
+    let reuse = {
+        let np = st.now_playing.lock().await;
+        np.as_ref().map(|c| c.running).unwrap_or(false)
+    };
+    match trigger_next_episode_internal(&st, req, reuse).await {
+        Ok(v) => Json(v).into_response(),
+        Err((code, msg)) => (code, Json(json!({"ok": false, "error": msg}))).into_response(),
+    }
+}
+
+async fn handle_stop_mpv(State(st): State<Arc<ClientState>>) -> Response {
+    let _ = send_mpv_ipc(b"{\"command\":[\"quit\"]}\n", 1).await;
+    let mut np = st.now_playing.lock().await;
+    if let Some(cur) = np.as_mut() {
+        cur.running = false;
+    }
+    Json(json!({"ok": true})).into_response()
 }
 
 #[tokio::main]
@@ -738,6 +1015,9 @@ async fn main() {
             .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
             .build()
             .unwrap(),
+        now_playing: Arc::new(tokio::sync::Mutex::new(None)),
+        tracker_gen: Arc::new(AtomicU64::new(0)),
+        next_in_flight: Arc::new(tokio::sync::Mutex::new(false)),
     });
 
     let rqbit_child = start_rqbit_if_needed(&state.http, &rqbit_url).await;
@@ -751,6 +1031,9 @@ async fn main() {
         .route("/local/history", get(handle_get_history))
         .route("/local/history/{id}", delete(handle_delete_history))
         .route("/local/watch", post(handle_local_watch))
+        .route("/local/now_playing", get(handle_now_playing))
+        .route("/local/next_episode", post(handle_next_episode))
+        .route("/local/stop_mpv", post(handle_stop_mpv))
         .with_state(state);
 
     let addr = "127.0.0.1:4610";
