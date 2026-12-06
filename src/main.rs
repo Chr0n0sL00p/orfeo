@@ -169,10 +169,11 @@ async fn launch_desktop_window() {
 
         for edge in edge_candidates {
             if Path::new(edge).exists() {
+                let profile_dir_clone = profile_dir.clone();
                 let status = tokio::task::spawn_blocking(move || {
                     std::process::Command::new(edge)
                         .arg("--app=http://127.0.0.1:4539/")
-                        .arg(format!("--user-data-dir={}", profile_dir.display()))
+                        .arg(format!("--user-data-dir={}", profile_dir_clone.display()))
                         .arg("--window-size=1320,860")
                         .arg("--no-first-run")
                         .status()
