@@ -1,0 +1,3171 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Orfeo · Sistema Acústico</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap">
+    <style>
+        /* ==========================================================================
+           1. SISTEMA DE DISEÑO DE 3 TEMAS (AERO GLASS | CYBERPUNK HUD | APPLE STUDIO)
+           ========================================================================== */
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        /* --- TEMA 1: FRUTIGER AERO (Windows 7 Aero Glass & Aqua Horizon) --- */
+        body, body.orfeo-theme-frutiger {
+            --bg-canvas:
+                radial-gradient(ellipse at 55% -10%, rgba(186, 230, 253, 0.35) 0%, transparent 55%),
+                radial-gradient(ellipse at 85% 95%, rgba(45, 212, 191, 0.22) 0%, transparent 55%),
+                radial-gradient(ellipse at 15% 90%, rgba(56, 189, 248, 0.20) 0%, transparent 50%),
+                linear-gradient(180deg, #0b253c 0%, #0f3654 45%, #0d4459 80%, #0c3b49 100%);
+
+            --surface-bar: linear-gradient(180deg, rgba(18, 46, 74, 0.88) 0%, rgba(11, 31, 52, 0.94) 100%);
+            --surface-sidebar: linear-gradient(180deg, rgba(14, 38, 62, 0.86) 0%, rgba(9, 26, 44, 0.92) 100%);
+            --surface-card: linear-gradient(180deg, rgba(18, 48, 76, 0.65) 0%, rgba(11, 32, 54, 0.78) 100%);
+            --surface-row: linear-gradient(180deg, rgba(255, 255, 255, 0.085) 0%, rgba(14, 42, 68, 0.55) 100%);
+            --surface-row-hover: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(20, 72, 112, 0.72) 100%);
+
+            --head-bg: rgba(8, 25, 42, 0.75);
+            --head-text: #7dd3fc;
+            --head-border: rgba(186, 230, 253, 0.24);
+
+            --border-outer: rgba(186, 230, 253, 0.24);
+            --border-row: rgba(186, 230, 253, 0.16);
+            --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+
+            --text-primary: #f0f9ff;
+            --text-secondary: #93c5fd;
+            --text-muted: #7da2c1;
+
+            --accent-primary: #38bdf8;
+            --accent-secondary: #2dd4bf;
+            --accent-soft: rgba(56, 189, 248, 0.16);
+
+            /* Botón Play Aero Glass */
+            --play-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.20) 0%, rgba(56, 189, 248, 0.24) 50%, rgba(14, 165, 233, 0.34) 100%);
+            --play-bg-hover: linear-gradient(180deg, #7dd3fc 0%, #38bdf8 50%, #0284c7 100%);
+            --play-bg-active: linear-gradient(180deg, #5eead4 0%, #14b8a6 100%);
+            --play-text: #f0f9ff;
+            --play-text-hover: #041e30;
+            --play-border: rgba(186, 230, 253, 0.48);
+            --play-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42), 0 2px 8px rgba(0, 20, 40, 0.35);
+
+            --input-bg: rgba(7, 22, 38, 0.72);
+            --slider-fill: linear-gradient(90deg, #38bdf8, #2dd4bf);
+            --row-radius: 12px;
+        }
+
+        /* --- TEMA 2: CYBERPUNK (Tactical Night-City HUD · Carbon, Crimson & Amber) --- */
+        body.orfeo-theme-cyberpunk {
+            --bg-canvas:
+                radial-gradient(circle at 85% 10%, rgba(255, 42, 84, 0.10) 0%, transparent 45%),
+                radial-gradient(circle at 12% 88%, rgba(245, 158, 11, 0.08) 0%, transparent 45%),
+                #090a0f;
+
+            --surface-bar: #0d0f17;
+            --surface-sidebar: #0b0d14;
+            --surface-card: #0e1018;
+            --surface-row: #131622;
+            --surface-row-hover: #1a1e2e;
+
+            --head-bg: #090b10;
+            --head-text: #f59e0b;
+            --head-border: rgba(245, 158, 11, 0.28);
+
+            --border-outer: rgba(255, 42, 84, 0.24);
+            --border-row: rgba(255, 255, 255, 0.07);
+            --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+
+            --text-primary: #f1f5f9;
+            --text-secondary: #f59e0b;
+            --text-muted: #64748b;
+
+            --accent-primary: #ff2a54;
+            --accent-secondary: #f59e0b;
+            --accent-soft: rgba(255, 42, 84, 0.14);
+
+            /* Botón Play Tactical HUD */
+            --play-bg: rgba(255, 42, 84, 0.12);
+            --play-bg-hover: #ff2a54;
+            --play-bg-active: #f59e0b;
+            --play-text: #ff2a54;
+            --play-text-hover: #ffffff;
+            --play-border: rgba(255, 42, 84, 0.55);
+            --play-shadow: 0 2px 10px rgba(255, 42, 84, 0.15);
+
+            --input-bg: #08090d;
+            --slider-fill: linear-gradient(90deg, #ff2a54, #f59e0b);
+            --row-radius: 6px;
+        }
+
+        body.orfeo-theme-cyberpunk .orfeo-song-play-btn.playing {
+            color: #090a0f !important;
+            border-color: #f59e0b !important;
+        }
+
+        body.orfeo-theme-cyberpunk #orfeo-aero-bubbles { display: none; }
+
+        /* --- TEMA 3: APPLE MUSIC STUDIO (OLED Pure Dark & Crimson) --- */
+        body.orfeo-theme-apple {
+            --bg-canvas:
+                radial-gradient(circle at 50% 0%, rgba(250, 36, 60, 0.10), transparent 55%),
+                #000000;
+
+            --surface-bar: rgba(18, 18, 20, 0.96);
+            --surface-sidebar: rgba(14, 14, 16, 0.96);
+            --surface-card: #121214;
+            --surface-row: #1c1c1e;
+            --surface-row-hover: #262629;
+
+            --head-bg: #121214;
+            --head-text: #86868b;
+            --head-border: rgba(255, 255, 255, 0.09);
+
+            --border-outer: rgba(255, 255, 255, 0.10);
+            --border-row: rgba(255, 255, 255, 0.06);
+            --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+
+            --text-primary: #f5f5f7;
+            --text-secondary: #fa243c;
+            --text-muted: #86868b;
+
+            --accent-primary: #fa243c;
+            --accent-secondary: #ff375f;
+            --accent-soft: rgba(250, 36, 60, 0.16);
+
+            /* Botón Play Apple Studio */
+            --play-bg: rgba(250, 36, 60, 0.15);
+            --play-bg-hover: #fa243c;
+            --play-bg-active: #fa243c;
+            --play-text: #fa243c;
+            --play-text-hover: #ffffff;
+            --play-border: rgba(250, 36, 60, 0.45);
+            --play-shadow: none;
+
+            --input-bg: #1c1c1e;
+            --slider-fill: #fa243c;
+            --row-radius: 10px;
+        }
+
+        body.orfeo-theme-apple .orfeo-song-play-btn.playing {
+            color: #ffffff !important;
+            border-color: #fa243c !important;
+        }
+
+        body.orfeo-theme-apple #orfeo-aero-bubbles { display: none; }
+
+        body {
+            background: var(--bg-canvas) fixed;
+            color: var(--text-primary);
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            overflow-x: hidden;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        /* ==========================================================================
+           2. BURBUJAS AERO SUTILES Y MODO ECO (0% GPU)
+           ========================================================================== */
+        #orfeo-aero-bubbles {
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            pointer-events: none;
+            overflow: hidden;
+        }
+
+        .aero-bubble {
+            position: absolute;
+            bottom: -120px;
+            border-radius: 50%;
+            background: radial-gradient(
+                circle at 32% 28%,
+                rgba(255, 255, 255, 0.45) 0%,
+                rgba(186, 230, 253, 0.14) 35%,
+                rgba(56, 189, 248, 0.04) 75%,
+                rgba(255, 255, 255, 0.22) 100%
+            );
+            border: 1px solid rgba(255, 255, 255, 0.28);
+            animation: aeroRise linear infinite;
+        }
+
+        body.orfeo-eco-active #orfeo-aero-bubbles,
+        body.orfeo-window-bg #orfeo-aero-bubbles,
+        body.orfeo-immersive-open .aero-bubble {
+            display: none !important;
+            animation-play-state: paused !important;
+        }
+
+        @keyframes aeroRise {
+            0% { transform: translateY(0) scale(0.9); opacity: 0; }
+            20% { opacity: 0.45; }
+            80% { opacity: 0.40; }
+            100% { transform: translateY(-108vh) scale(1.05); opacity: 0; }
+        }
+
+        /* ==========================================================================
+           3. BARRA SUPERIOR (TOPBAR) Y NAVEGACIÓN LATERAL (SIDEBAR)
+           ========================================================================== */
+        .orfeo-topbar {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 60px;
+            z-index: 100;
+            background: var(--surface-bar);
+            border-bottom: 1px solid var(--border-outer);
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35), var(--glass-highlight);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 20px;
+            gap: 14px;
+        }
+
+        .orfeo-topbar-left {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .orfeo-icon-btn {
+            background: transparent;
+            border: 1px solid transparent;
+            color: var(--text-primary);
+            width: 36px;
+            height: 36px;
+            border-radius: 9px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+
+        .orfeo-icon-btn:hover {
+            background: rgba(255, 255, 255, 0.08);
+            border-color: var(--border-outer);
+        }
+
+        .orfeo-brand-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 9px;
+            font-weight: 800;
+            letter-spacing: 1.4px;
+            font-size: 0.96rem;
+            color: var(--text-primary);
+            padding: 6px 13px 6px 10px;
+            border-radius: 10px;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid var(--border-outer);
+            box-shadow: var(--glass-highlight);
+            cursor: pointer;
+            user-select: none;
+        }
+
+        .orfeo-brand-badge svg {
+            width: 20px;
+            height: 20px;
+            color: var(--accent-primary);
+        }
+
+        .orfeo-search-box {
+            flex: 1;
+            max-width: 360px;
+            position: relative;
+        }
+
+        .orfeo-search-input {
+            width: 100%;
+            background: var(--input-bg);
+            border: 1px solid var(--border-outer);
+            border-radius: 10px;
+            color: var(--text-primary);
+            padding: 8px 14px 8px 36px;
+            font-family: inherit;
+            font-size: 0.88rem;
+            font-weight: 500;
+            outline: none;
+            transition: border-color 0.15s ease;
+        }
+
+        .orfeo-search-input:focus {
+            border-color: var(--accent-primary);
+        }
+
+        .orfeo-search-input::placeholder {
+            color: var(--text-muted);
+        }
+
+        .orfeo-search-icon {
+            position: absolute;
+            left: 12px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: var(--text-muted);
+            pointer-events: none;
+            display: flex;
+        }
+
+        .orfeo-topbar-right {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .orfeo-top-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid var(--border-outer);
+            color: var(--text-primary);
+            font-family: inherit;
+            font-size: 0.78rem;
+            font-weight: 600;
+            padding: 7px 13px;
+            border-radius: 9px;
+            cursor: pointer;
+            box-shadow: var(--glass-highlight);
+            transition: all 0.15s ease;
+            white-space: nowrap;
+        }
+
+        .orfeo-top-btn svg {
+            color: var(--accent-primary);
+            flex-shrink: 0;
+        }
+
+        .orfeo-top-btn:hover {
+            background: rgba(255, 255, 255, 0.11);
+            border-color: var(--accent-primary);
+        }
+
+        .orfeo-top-btn.active {
+            background: var(--accent-soft);
+            border-color: var(--accent-primary);
+            color: var(--text-primary);
+        }
+
+        .orfeo-top-btn.primary {
+            background: var(--accent-primary);
+            border-color: var(--accent-primary);
+            color: #ffffff;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+        }
+
+        .orfeo-top-btn.primary svg {
+            color: #ffffff;
+        }
+
+        .orfeo-top-btn.primary:hover {
+            filter: brightness(1.15);
+            transform: translateY(-1px);
+        }
+
+        .orfeo-theme-switcher {
+            display: inline-flex;
+            align-items: center;
+            gap: 2px;
+            background: rgba(0, 0, 0, 0.28);
+            padding: 3px;
+            border-radius: 10px;
+            border: 1px solid var(--border-outer);
+        }
+
+        .orfeo-theme-btn {
+            background: transparent;
+            border: 1px solid transparent;
+            color: var(--text-muted);
+            font-family: inherit;
+            font-size: 0.75rem;
+            font-weight: 600;
+            padding: 5px 11px;
+            border-radius: 7px;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: all 0.15s ease;
+        }
+
+        .orfeo-theme-btn:hover {
+            color: var(--text-primary);
+        }
+
+        .orfeo-theme-btn.active {
+            background: var(--accent-soft);
+            color: var(--text-primary);
+            border-color: var(--accent-primary);
+        }
+
+        /* Layout Inferior */
+        .orfeo-shell {
+            display: flex;
+            padding-top: 60px;
+            min-height: 100vh;
+            position: relative;
+            z-index: 1;
+        }
+
+        .orfeo-sidebar {
+            width: 236px;
+            flex-shrink: 0;
+            background: var(--surface-sidebar);
+            border-right: 1px solid var(--border-outer);
+            padding: 16px 10px 100px 10px;
+            position: sticky;
+            top: 60px;
+            height: calc(100vh - 60px);
+            overflow-y: auto;
+            transition: width 0.2s ease, padding 0.2s ease;
+        }
+
+        .orfeo-sidebar.collapsed {
+            width: 0;
+            padding: 0;
+            border-right: none;
+            overflow: hidden;
+        }
+
+        .orfeo-sidebar-section-label {
+            font-size: 0.68rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.09em;
+            color: var(--text-muted);
+            padding: 10px 12px 6px 12px;
+        }
+
+        .orfeo-nav-item {
+            margin: 3px 0;
+            padding: 10px 12px;
+            border-radius: 9px;
+            font-size: 0.88rem;
+            font-weight: 600;
+            color: var(--text-primary);
+            border: 1px solid transparent;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            transition: all 0.15s ease;
+            user-select: none;
+        }
+
+        .orfeo-nav-item-left {
+            display: flex;
+            align-items: center;
+            gap: 11px;
+        }
+
+        .orfeo-nav-item-left svg {
+            color: var(--accent-primary);
+            flex-shrink: 0;
+        }
+
+        .orfeo-nav-badge {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.72rem;
+            font-weight: 600;
+            padding: 2px 7px;
+            border-radius: 6px;
+            background: rgba(255, 255, 255, 0.07);
+            color: var(--text-muted);
+        }
+
+        .orfeo-nav-item:hover {
+            background: rgba(255, 255, 255, 0.06);
+        }
+
+        .orfeo-nav-item.active {
+            background: var(--accent-soft);
+            border-color: var(--border-outer);
+            box-shadow: var(--glass-highlight);
+        }
+
+        .orfeo-nav-item.active .orfeo-nav-badge {
+            color: var(--text-primary);
+            background: rgba(255, 255, 255, 0.14);
+        }
+
+        /* ==========================================================================
+           4. TABLA DE CANCIONES Y CONTROLES DE DESCARGA LOCAL
+           ========================================================================== */
+        .orfeo-main {
+            flex: 1;
+            padding: 20px 26px 110px 26px;
+            min-width: 0;
+        }
+
+        .orfeo-card {
+            background: var(--surface-card);
+            border: 1px solid var(--border-outer);
+            border-radius: 14px;
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35), var(--glass-highlight);
+            padding: 12px 16px 18px 16px;
+        }
+
+        .orfeo-table-toolbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 12px;
+            padding: 4px 6px 14px 6px;
+            border-bottom: 1px solid var(--border-row);
+            margin-bottom: 8px;
+        }
+
+        .orfeo-table-count {
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: var(--text-muted);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .orfeo-status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--accent-secondary);
+            display: inline-block;
+        }
+
+        .orfeo-toolbar-actions {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .orfeo-table {
+            width: 100%;
+            border-collapse: separate;
+            border-spacing: 0 5px;
+        }
+
+        .orfeo-table th {
+            background-color: var(--head-bg);
+            color: var(--head-text);
+            font-weight: 700;
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            padding: 11px 16px;
+            text-align: left;
+            border-bottom: 1px solid var(--head-border);
+            user-select: none;
+        }
+
+        .orfeo-table th:first-child {
+            border-top-left-radius: 8px;
+            border-bottom-left-radius: 8px;
+        }
+
+        .orfeo-table th:last-child {
+            border-top-right-radius: 8px;
+            border-bottom-right-radius: 8px;
+            text-align: right;
+            width: 150px;
+        }
+
+        .orfeo-song-row {
+            content-visibility: auto;
+            contain-intrinsic-size: 0 60px;
+            background: var(--surface-row);
+            height: 60px;
+            cursor: pointer;
+            transition: background 0.12s ease;
+        }
+
+        .orfeo-song-row:hover {
+            background: var(--surface-row-hover);
+        }
+
+        .orfeo-song-row td {
+            padding: 10px 16px;
+            font-size: 0.96rem;
+            font-weight: 500;
+            color: var(--text-primary);
+            border-top: 1px solid var(--border-row);
+            border-bottom: 1px solid var(--border-row);
+            vertical-align: middle;
+        }
+
+        .orfeo-song-row td:first-child {
+            border-left: 1px solid var(--border-row);
+            border-top-left-radius: var(--row-radius);
+            border-bottom-left-radius: var(--row-radius);
+        }
+
+        .orfeo-song-row td:last-child {
+            border-right: 1px solid var(--border-row);
+            border-top-right-radius: var(--row-radius);
+            border-bottom-right-radius: var(--row-radius);
+            text-align: right;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.84rem;
+            color: var(--text-muted);
+        }
+
+        .orfeo-song-title-cell {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+        }
+
+        .orfeo-song-title-text {
+            font-size: 1.02rem;
+            font-weight: 600;
+            color: var(--text-primary);
+            letter-spacing: -0.01em;
+            line-height: 1.35;
+        }
+
+        .orfeo-artist-link {
+            color: var(--text-secondary);
+            font-weight: 500;
+            font-size: 0.92rem;
+            text-decoration: none;
+        }
+
+        .orfeo-artist-link:hover {
+            color: var(--text-primary);
+            text-decoration: underline;
+        }
+
+        /* Botón Play de cada fila */
+        .orfeo-song-play-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 7px;
+            min-width: 118px;
+            padding: 7px 14px;
+            border-radius: 8px;
+            font-family: inherit;
+            font-size: 0.81rem;
+            font-weight: 600;
+            color: var(--play-text);
+            background: var(--play-bg);
+            border: 1px solid var(--play-border);
+            box-shadow: var(--play-shadow);
+            cursor: pointer;
+            flex-shrink: 0;
+            transition: all 0.14s ease;
+        }
+
+        .orfeo-song-play-btn:hover {
+            background: var(--play-bg-hover);
+            color: var(--play-text-hover);
+            border-color: transparent;
+        }
+
+        .orfeo-song-play-btn.playing {
+            background: var(--play-bg-active);
+            color: var(--play-text-hover);
+            border-color: transparent;
+        }
+
+        /* Botón Descarga Local */
+        .orfeo-dl-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 5px;
+            padding: 5px 10px;
+            border-radius: 7px;
+            font-family: 'Inter', sans-serif;
+            font-size: 0.73rem;
+            font-weight: 600;
+            border: 1px solid var(--border-row);
+            background: rgba(255, 255, 255, 0.04);
+            color: var(--text-muted);
+            cursor: pointer;
+            transition: all 0.14s ease;
+        }
+
+        .orfeo-dl-btn:hover {
+            background: rgba(255, 255, 255, 0.10);
+            color: var(--text-primary);
+            border-color: var(--accent-primary);
+        }
+
+        .orfeo-dl-btn.saved {
+            background: var(--accent-soft);
+            border-color: var(--accent-primary);
+            color: var(--text-primary);
+        }
+
+        /* ==========================================================================
+           5. REPRODUCTOR INFERIOR CON CENTRADO MATEMÁTICO FIJO (GRID 3 COLUMNAS)
+           ========================================================================== */
+        .orfeo-bottom-player {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            height: 78px;
+            z-index: 150;
+            background: var(--surface-bar);
+            border-top: 1px solid var(--border-outer);
+            box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.45), var(--glass-highlight);
+            /* Grid de 3 columnas: izquierda (1fr) | centro fijo (540px) | derecha (1fr) */
+            display: grid;
+            grid-template-columns: 1fr minmax(400px, 560px) 1fr;
+            align-items: center;
+            padding: 0 24px;
+            gap: 20px;
+        }
+
+        .orfeo-bp-left {
+            display: flex;
+            align-items: center;
+            gap: 13px;
+            min-width: 0;
+            overflow: hidden;
+            justify-self: start;
+            max-width: 100%;
+        }
+
+        .orfeo-bp-cover {
+            width: 50px;
+            height: 50px;
+            border-radius: 9px;
+            border: 1px solid var(--border-outer);
+            object-fit: cover;
+            cursor: pointer;
+            flex-shrink: 0;
+            transition: transform 0.15s ease;
+        }
+
+        .orfeo-bp-cover:hover {
+            transform: scale(1.06);
+        }
+
+        .orfeo-bp-meta {
+            min-width: 0;
+            overflow: hidden;
+        }
+
+        .orfeo-bp-title {
+            font-size: 0.94rem;
+            font-weight: 700;
+            color: var(--text-primary);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            margin-bottom: 2px;
+        }
+
+        .orfeo-bp-artist {
+            font-size: 0.81rem;
+            font-weight: 500;
+            color: var(--text-muted);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        /* Columna central 100% fija en el centro exacto de la ventana */
+        .orfeo-bp-center {
+            width: 100%;
+            justify-self: center;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .orfeo-bp-controls {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 20px;
+        }
+
+        .orfeo-bp-btn {
+            background: transparent;
+            border: none;
+            color: var(--text-muted);
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.15s ease;
+        }
+
+        .orfeo-bp-btn:hover {
+            color: var(--text-primary);
+            background: rgba(255, 255, 255, 0.08);
+        }
+
+        .orfeo-bp-btn.active {
+            color: var(--accent-primary);
+            background: var(--accent-soft);
+        }
+
+        .orfeo-bp-btn.transport-step {
+            color: var(--text-primary);
+        }
+
+        .orfeo-bp-btn.play-big {
+            width: 38px;
+            height: 38px;
+            background: var(--text-primary);
+            color: #090b10;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+        }
+
+        .orfeo-bp-btn.play-big:hover {
+            background: var(--accent-primary);
+            color: #ffffff;
+            transform: scale(1.06);
+        }
+
+        .orfeo-bp-seek-row {
+            width: 100%;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.73rem;
+            font-weight: 500;
+            color: var(--text-muted);
+        }
+
+        .orfeo-bp-time {
+            width: 36px;
+            text-align: center;
+            flex-shrink: 0;
+        }
+
+        .orfeo-bp-slider {
+            -webkit-appearance: none;
+            appearance: none;
+            flex: 1;
+            height: 4px;
+            border-radius: 4px;
+            background: rgba(255, 255, 255, 0.18);
+            outline: none;
+            cursor: pointer;
+        }
+
+        .orfeo-bp-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: var(--text-primary);
+            box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+            cursor: pointer;
+        }
+
+        .orfeo-bp-right {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            justify-self: end;
+            color: var(--text-muted);
+        }
+
+        .orfeo-source-tag {
+            font-size: 0.71rem;
+            font-weight: 600;
+            padding: 3px 9px;
+            border-radius: 6px;
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid var(--border-row);
+            color: var(--text-muted);
+            white-space: nowrap;
+        }
+
+        /* ==========================================================================
+           6. REPRODUCTOR INMERSIVO ESTILO APPLE MUSIC (CANVAS FLUIDO)
+           ========================================================================== */
+        #orfeo-apple-player {
+            position: fixed;
+            inset: 0;
+            z-index: 99999;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            background: #0b0f19;
+            color: #ffffff;
+            overflow: hidden;
+            user-select: none;
+        }
+
+        #orfeo-apple-player.open {
+            display: flex;
+        }
+
+        #orfeo-immersive-canvas {
+            position: absolute;
+            top: -6%;
+            left: -6%;
+            width: 112%;
+            height: 112%;
+            z-index: 0;
+            pointer-events: none;
+            display: block;
+            filter: blur(26px) saturate(1.38) contrast(1.08);
+            transform: scale(1.04);
+            opacity: 0.98;
+        }
+
+        .orfeo-apple-bg-overlay {
+            position: absolute;
+            inset: 0;
+            background: radial-gradient(circle at 44% 46%, rgba(6, 8, 14, 0.08) 0%, rgba(3, 4, 8, 0.48) 100%);
+            z-index: 1;
+            pointer-events: none;
+        }
+
+        .orfeo-apple-close-btn {
+            position: absolute;
+            top: 24px;
+            left: 28px;
+            z-index: 9999999 !important;
+            height: 40px;
+            padding: 0 18px 0 14px;
+            border-radius: 20px;
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            background: rgba(15, 20, 30, 0.82);
+            backdrop-filter: blur(24px);
+            -webkit-backdrop-filter: blur(24px);
+            color: #ffffff;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            pointer-events: auto !important;
+            box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
+            transition: all 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+        }
+
+        .orfeo-apple-close-btn:hover {
+            background: rgba(255, 255, 255, 0.26);
+            border-color: rgba(255, 255, 255, 0.5);
+            transform: scale(1.05);
+        }
+
+        .orfeo-apple-close-btn:active {
+            transform: scale(0.95);
+        }
+
+        .orfeo-lrc-offset-bar {
+            position: absolute;
+            bottom: 22px;
+            right: 28px;
+            z-index: 100;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background: rgba(15, 20, 30, 0.82);
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            padding: 5px 12px;
+            border-radius: 20px;
+            font-size: 11px;
+            font-weight: 600;
+            color: rgba(255, 255, 255, 0.88);
+            box-shadow: 0 4px 14px rgba(0,0,0,0.35);
+        }
+
+        .orfeo-lrc-offset-bar button {
+            background: rgba(255, 255, 255, 0.14);
+            border: none;
+            color: #fff;
+            padding: 3px 8px;
+            border-radius: 10px;
+            cursor: pointer;
+            font-weight: 700;
+            font-size: 11px;
+            transition: background 0.15s;
+        }
+
+        .orfeo-lrc-offset-bar button:hover {
+            background: rgba(255, 255, 255, 0.28);
+        }
+
+        .orfeo-apple-layout {
+            position: relative;
+            z-index: 5;
+            width: min(1320px, 92vw);
+            height: 86vh;
+            display: grid;
+            grid-template-columns: 420px 1fr;
+            gap: 72px;
+            align-items: center;
+            background: transparent;
+        }
+
+        .orfeo-apple-left {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            width: 100%;
+            max-width: 400px;
+            margin: 0 auto;
+            perspective: 1000px;
+        }
+
+        .orfeo-track-card {
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            transition: transform 0.36s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.30s ease;
+            will-change: transform, opacity;
+            transform: translate3d(0, 0, 0) scale(1) rotateY(0deg);
+            opacity: 1;
+        }
+
+        .orfeo-track-card.slide-out-next {
+            transform: translate3d(-80px, 0, 0) scale(0.91) rotateY(-8deg);
+            opacity: 0;
+        }
+
+        .orfeo-track-card.slide-out-prev {
+            transform: translate3d(80px, 0, 0) scale(0.91) rotateY(8deg);
+            opacity: 0;
+        }
+
+        .orfeo-track-card.slide-in-next {
+            transform: translate3d(80px, 0, 0) scale(0.91) rotateY(8deg);
+            opacity: 0;
+        }
+
+        .orfeo-track-card.slide-in-prev {
+            transform: translate3d(-80px, 0, 0) scale(0.91) rotateY(-8deg);
+            opacity: 0;
+        }
+
+        .orfeo-apple-cover-wrap {
+            width: 100%;
+            aspect-ratio: 1 / 1;
+            border-radius: 16px;
+            overflow: hidden;
+            box-shadow: 0 28px 65px rgba(0, 0, 0, 0.62);
+            margin-bottom: 24px;
+            transition: transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+            background: rgba(255, 255, 255, 0.06);
+        }
+
+        .orfeo-apple-cover-wrap.paused {
+            transform: scale(0.91);
+        }
+
+        .orfeo-apple-cover-wrap img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+
+        .orfeo-apple-meta-row {
+            width: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 18px;
+        }
+
+        .orfeo-apple-meta-text {
+            overflow: hidden;
+            flex: 1;
+        }
+
+        .orfeo-apple-title {
+            font-size: 1.22rem;
+            font-weight: 700;
+            color: #ffffff;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            margin-bottom: 3px;
+        }
+
+        .orfeo-apple-subtitle {
+            font-size: 1.0rem;
+            font-weight: 500;
+            color: rgba(255, 255, 255, 0.65);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .orfeo-apple-meta-actions {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .orfeo-apple-circle-btn {
+            width: 34px;
+            height: 34px;
+            border-radius: 50%;
+            border: none;
+            background: rgba(255, 255, 255, 0.14);
+            color: rgba(255, 255, 255, 0.88);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: background 0.15s ease;
+        }
+
+        .orfeo-apple-circle-btn:hover,
+        .orfeo-apple-circle-btn.active {
+            background: rgba(255, 255, 255, 0.30);
+            color: #ffffff;
+        }
+
+        .orfeo-apple-progress-wrap {
+            width: 100%;
+            margin-bottom: 18px;
+        }
+
+        .orfeo-apple-range {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: 5px;
+            border-radius: 4px;
+            background: rgba(255, 255, 255, 0.24);
+            outline: none;
+            cursor: pointer;
+        }
+
+        .orfeo-apple-range::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 13px;
+            height: 13px;
+            border-radius: 50%;
+            background: #ffffff;
+            cursor: pointer;
+        }
+
+        .orfeo-apple-time-row {
+            display: flex;
+            justify-content: space-between;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.74rem;
+            font-weight: 500;
+            color: rgba(255, 255, 255, 0.58);
+            margin-top: 6px;
+        }
+
+        .orfeo-apple-controls-row {
+            width: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 28px;
+            margin-bottom: 24px;
+        }
+
+        .orfeo-apple-ctrl-btn {
+            background: transparent;
+            border: none;
+            color: rgba(255, 255, 255, 0.88);
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 8px;
+            border-radius: 50%;
+            transition: all 0.15s ease;
+        }
+
+        .orfeo-apple-ctrl-btn:hover {
+            color: #ffffff;
+            transform: scale(1.08);
+        }
+
+        .orfeo-apple-ctrl-btn.small {
+            color: rgba(255, 255, 255, 0.52);
+        }
+
+        .orfeo-apple-ctrl-btn.small.active {
+            color: #ffffff;
+            background: rgba(255, 255, 255, 0.18);
+        }
+
+        .orfeo-apple-volume-row {
+            width: 100%;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            color: rgba(255, 255, 255, 0.6);
+        }
+
+        .orfeo-apple-right {
+            height: 78vh;
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            background: transparent !important;
+        }
+
+        .orfeo-apple-lyrics-scroll {
+            height: 100%;
+            overflow-y: auto;
+            padding: 26vh 24px 26vh 12px;
+            scroll-behavior: smooth;
+            background: transparent !important;
+            scrollbar-width: none;
+        }
+
+        .orfeo-apple-lyrics-scroll::-webkit-scrollbar {
+            width: 0;
+            height: 0;
+            display: none;
+        }
+
+        .orfeo-lyric-line {
+            font-size: 2.02rem;
+            font-weight: 800;
+            line-height: 1.38;
+            letter-spacing: -0.02em;
+            color: rgba(255, 255, 255, 0.34);
+            background: transparent !important;
+            margin: 24px 0;
+            cursor: pointer;
+            transition: color 0.25s ease;
+        }
+
+        .orfeo-lyric-line:hover {
+            color: rgba(255, 255, 255, 0.82);
+        }
+
+        .orfeo-lyric-line.active {
+            color: #ffffff;
+            font-size: 2.12rem;
+        }
+
+        .orfeo-apple-queue-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 13px 18px;
+            margin: 7px 0;
+            border-radius: 12px;
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            cursor: pointer;
+        }
+
+        .orfeo-apple-queue-item:hover {
+            background: rgba(255, 255, 255, 0.16);
+        }
+
+        .orfeo-apple-queue-item.active {
+            background: rgba(255, 255, 255, 0.22);
+            border-color: rgba(255, 255, 255, 0.55);
+        }
+
+        .orfeo-apple-bottom-right-btn {
+            position: absolute;
+            bottom: 26px;
+            right: 32px;
+            z-index: 10;
+            width: 42px;
+            height: 42px;
+            border-radius: 12px;
+            border: none;
+            background: rgba(255, 255, 255, 0.16);
+            color: #ffffff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+        }
+
+        /* --- PANTALLA DE CARGA (SPLASH PRE-RENDERIZADO TOTAL) --- */
+        #orfeo-splash-screen {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 999999;
+            background: radial-gradient(circle at 50% 35%, #181d28 0%, #08090d 100%);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 22px;
+            opacity: 1;
+            transform: scale(1);
+            transition: opacity 0.5s cubic-bezier(0.16, 1, 0.3, 1), transform 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+            user-select: none;
+            pointer-events: all;
+        }
+
+        #orfeo-splash-screen.hidden {
+            opacity: 0;
+            transform: scale(1.03);
+            pointer-events: none;
+        }
+
+        .orfeo-splash-logo-wrap {
+            position: relative;
+            width: 96px;
+            height: 96px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .orfeo-splash-glow {
+            position: absolute;
+            width: 130px;
+            height: 130px;
+            border-radius: 50%;
+            background: radial-gradient(circle, rgba(56, 189, 248, 0.40) 0%, rgba(99, 102, 241, 0.18) 50%, transparent 70%);
+            filter: blur(14px);
+            animation: orfeoGlowPulse 2.2s ease-in-out infinite alternate;
+        }
+
+        @keyframes orfeoGlowPulse {
+            0% { transform: scale(0.88); opacity: 0.45; }
+            100% { transform: scale(1.22); opacity: 0.95; }
+        }
+
+        .orfeo-splash-icon {
+            width: 82px;
+            height: 82px;
+            border-radius: 20px;
+            box-shadow: 0 16px 38px rgba(0, 0, 0, 0.70), 0 0 0 1px rgba(255, 255, 255, 0.14);
+            position: relative;
+            z-index: 2;
+        }
+
+        .orfeo-splash-title {
+            font-size: 1.65rem;
+            font-weight: 800;
+            letter-spacing: 0.14em;
+            color: #ffffff;
+            text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6);
+            margin: 0;
+        }
+
+        .orfeo-splash-subtitle {
+            font-size: 0.82rem;
+            font-weight: 500;
+            color: rgba(255, 255, 255, 0.55);
+            letter-spacing: 0.05em;
+            margin-top: -16px;
+        }
+
+        .orfeo-splash-bar-track {
+            width: 230px;
+            height: 4px;
+            background: rgba(255, 255, 255, 0.10);
+            border-radius: 999px;
+            overflow: hidden;
+            position: relative;
+            box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5);
+        }
+
+        .orfeo-splash-bar-fill {
+            width: 8%;
+            height: 100%;
+            background: linear-gradient(90deg, #38bdf8, #818cf8, #fa243c);
+            border-radius: 999px;
+            box-shadow: 0 0 10px rgba(56, 189, 248, 0.7);
+            transition: width 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        .orfeo-splash-status {
+            font-size: 0.78rem;
+            color: rgba(255, 255, 255, 0.68);
+            font-weight: 500;
+            letter-spacing: 0.02em;
+            margin-top: -12px;
+        }
+    </style>
+</head>
+<body class="orfeo-theme-apple">
+
+    <!-- Pantalla de Carga Fluida (Pre-renderizado Total de la Biblioteca) -->
+    <div id="orfeo-splash-screen">
+        <div class="orfeo-splash-logo-wrap">
+            <div class="orfeo-splash-glow"></div>
+            <img src="orfeo-icon.png" class="orfeo-splash-icon" alt="Orfeo Icon">
+        </div>
+        <h1 class="orfeo-splash-title">ORFEO</h1>
+        <div class="orfeo-splash-subtitle">Sistema Acústico · Alta Fidelidad</div>
+        <div class="orfeo-splash-bar-track">
+            <div class="orfeo-splash-bar-fill" id="splash-bar-fill"></div>
+        </div>
+        <div class="orfeo-splash-status" id="splash-status-lbl">Conectando con Odiseo...</div>
+    </div>
+
+    <!-- Burbujas Sutiles Aero -->
+    <div id="orfeo-aero-bubbles"></div>
+
+    <!-- Barra Superior con Iconografía Vectorial SVG Uniforme (0 Emojis) -->
+    <header class="orfeo-topbar">
+        <div class="orfeo-topbar-left">
+            <button type="button" class="orfeo-icon-btn" id="btn-toggle-sidebar" title="Mostrar / Ocultar Navegación">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+            </button>
+            <div class="orfeo-brand-badge" id="btn-home-brand" title="Todas las Canciones">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M9 18V5l12-2v13"/>
+                    <circle cx="6" cy="18" r="3"/>
+                    <circle cx="18" cy="16" r="3"/>
+                </svg>
+                <span>ORFEO</span>
+            </div>
+        </div>
+
+        <div class="orfeo-search-box">
+            <span class="orfeo-search-icon">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            </span>
+            <input type="text" class="orfeo-search-input" id="orfeo-search-input" placeholder="Filtrar por canción o artista...">
+        </div>
+
+        <div class="orfeo-topbar-right">
+            <button type="button" class="orfeo-top-btn" id="btn-open-immersive">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+                <span>Modo Inmersivo</span>
+            </button>
+
+            <button type="button" class="orfeo-top-btn" id="btn-eco-mode" title="Desactiva efectos en segundo plano al jugar o estudiar">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                <span id="eco-mode-label">Modo Juego</span>
+            </button>
+
+            <div class="orfeo-theme-switcher" id="orfeo-theme-switcher">
+                <button type="button" class="orfeo-theme-btn active" data-theme="frutiger">Aero</button>
+                <button type="button" class="orfeo-theme-btn" data-theme="cyberpunk">Cyberpunk</button>
+                <button type="button" class="orfeo-theme-btn" data-theme="apple">Apple</button>
+            </div>
+
+            <button type="button" class="orfeo-top-btn" id="btn-nest-cast" title="Transmitir al Google Nest Mini (192.168.100.13)">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 16.1A5 5 0 0 1 5.9 20M2 12.05A9 9 0 0 1 9.95 20M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/><line x1="2" y1="20" x2="2.01" y2="20"/></svg>
+                <span id="nest-cast-label">Nest Mini</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Contenedor Principal -->
+    <div class="orfeo-shell">
+        <aside class="orfeo-sidebar" id="orfeo-sidebar">
+            <div class="orfeo-sidebar-section-label">Reproducción</div>
+            <div class="orfeo-nav-item" id="nav-immersive">
+                <div class="orfeo-nav-item-left">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+                    <span>Vista con Letras</span>
+                </div>
+            </div>
+
+            <div class="orfeo-sidebar-section-label">Biblioteca</div>
+            <div class="orfeo-nav-item active" id="nav-all-songs">
+                <div class="orfeo-nav-item-left">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+                    <span>Canciones</span>
+                </div>
+                <span class="orfeo-nav-badge" id="badge-all-count">0</span>
+            </div>
+            <div class="orfeo-nav-item" id="nav-local-songs">
+                <div class="orfeo-nav-item-left">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                    <span>En Disco Local</span>
+                </div>
+                <span class="orfeo-nav-badge" id="badge-local-count">0</span>
+            </div>
+            <div class="orfeo-nav-item" id="nav-artists">
+                <div class="orfeo-nav-item-left">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                    <span>Por Artista</span>
+                </div>
+            </div>
+            <div class="orfeo-nav-item" id="nav-favorites">
+                <div class="orfeo-nav-item-left">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                    <span>Destacadas</span>
+                </div>
+            </div>
+        </aside>
+
+        <main class="orfeo-main">
+            <div class="orfeo-card">
+                <div class="orfeo-table-toolbar">
+                    <div class="orfeo-table-count">
+                        <span class="orfeo-status-dot"></span>
+                        <span id="orfeo-table-count">Conectando con biblioteca...</span>
+                    </div>
+                    <div class="orfeo-toolbar-actions">
+                        <button type="button" class="orfeo-top-btn primary" id="btn-play-all" title="Reproducir desde la primera pista">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                            <span id="btn-play-all-label">Reproducir</span>
+                        </button>
+                        <button type="button" class="orfeo-top-btn" id="btn-shuffle-all" title="Reproducir en modo aleatorio">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
+                            <span>Aleatorio</span>
+                        </button>
+                        <button type="button" class="orfeo-top-btn" id="btn-sync-all" title="Descarga todas las canciones al SSD local (~/Música/Orfeo_Local)">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                            <span id="sync-all-label">Sincronizar Local</span>
+                        </button>
+                    </div>
+                </div>
+
+                <table class="orfeo-table">
+                    <thead>
+                        <tr>
+                            <th>TÍTULO</th>
+                            <th>ARTISTA</th>
+                            <th>ORIGEN / DURACIÓN</th>
+                        </tr>
+                    </thead>
+                    <tbody id="orfeo-songs-tbody"></tbody>
+                </table>
+            </div>
+        </main>
+    </div>
+
+    <!-- Reproductor Inferior con Centrado Matemático Fijo y Botones SVG Uniformes -->
+    <footer class="orfeo-bottom-player">
+        <div class="orfeo-bp-left">
+            <img class="orfeo-bp-cover" id="bp-cover" src="orfeo-icon.png" alt="Cover" title="Abrir Reproductor Inmersivo">
+            <div class="orfeo-bp-meta">
+                <div class="orfeo-bp-title" id="bp-title">Sin reproducción activa</div>
+                <div class="orfeo-bp-artist" id="bp-artist">Selecciona una pista de la lista</div>
+            </div>
+        </div>
+
+        <div class="orfeo-bp-center">
+            <div class="orfeo-bp-controls">
+                <!-- Shuffle SVG uniforme -->
+                <button type="button" class="orfeo-bp-btn" id="bp-btn-shuffle" title="Modo Aleatorio">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
+                </button>
+                <!-- Previous SVG uniforme -->
+                <button type="button" class="orfeo-bp-btn transport-step" id="bp-btn-prev" title="Anterior">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+                </button>
+                <!-- Play/Pause Central SVG uniforme -->
+                <button type="button" class="orfeo-bp-btn play-big" id="bp-btn-play" title="Reproducir / Pausar (Espacio)">
+                    <svg id="bp-play-svg" width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                </button>
+                <!-- Next SVG uniforme -->
+                <button type="button" class="orfeo-bp-btn transport-step" id="bp-btn-next" title="Siguiente">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+                </button>
+                <!-- Repeat SVG uniforme -->
+                <button type="button" class="orfeo-bp-btn" id="bp-btn-repeat" title="Repetir Pista">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+                </button>
+            </div>
+            <div class="orfeo-bp-seek-row">
+                <span class="orfeo-bp-time" id="bp-time-cur">0:00</span>
+                <input type="range" class="orfeo-bp-slider" id="bp-seek" min="0" max="100" step="0.1" value="0">
+                <span class="orfeo-bp-time" id="bp-time-dur">0:00</span>
+            </div>
+        </div>
+
+        <div class="orfeo-bp-right">
+            <span class="orfeo-source-tag" id="bp-source-tag">En espera</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+            <input type="range" class="orfeo-bp-slider" id="bp-volume" min="0" max="1" step="0.01" value="1" style="max-width:95px;">
+        </div>
+    </footer>
+
+    <!-- Reproductor Inmersivo con Canvas Nativo de Degradados Fluidos -->
+    <div id="orfeo-apple-player">
+        <canvas id="orfeo-immersive-canvas" width="420" height="240"></canvas>
+        <div class="orfeo-apple-bg-overlay"></div>
+
+        <button type="button" class="orfeo-apple-close-btn" id="orfeo-apple-close-btn" onclick="toggleImmersive(false)" title="Volver a la Biblioteca (Esc)">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="19" y1="12" x2="5" y2="12"></line>
+                <polyline points="12 19 5 12 12 5"></polyline>
+            </svg>
+            <span>Volver</span>
+        </button>
+
+        <div class="orfeo-apple-layout">
+            <div class="orfeo-apple-left">
+                <!-- Tarjeta Deslizante Animada con Gradiente Fluido Dinámico -->
+                <div class="orfeo-track-card" id="orfeo-track-card">
+                    <div class="orfeo-apple-cover-wrap" id="orfeo-apple-cover-wrap">
+                        <img id="orfeo-apple-cover-img" crossorigin="anonymous" src="orfeo-icon.png" alt="" onerror="this.onerror=null;this.src='orfeo-icon.png';">
+                    </div>
+
+                    <div class="orfeo-apple-meta-row">
+                        <div class="orfeo-apple-meta-text">
+                            <div class="orfeo-apple-title" id="orfeo-apple-title">Selecciona una canción</div>
+                            <div class="orfeo-apple-subtitle" id="orfeo-apple-subtitle">Orfeo · Sistema Acústico</div>
+                        </div>
+                        <div class="orfeo-apple-meta-actions">
+                            <button type="button" class="orfeo-apple-circle-btn" id="orfeo-apple-dl-btn" title="Guardar en SSD Local">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                            </button>
+                            <button type="button" class="orfeo-apple-circle-btn" id="orfeo-apple-fav-btn" title="Destacar canción">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                            </button>
+                            <button type="button" class="orfeo-apple-circle-btn" id="orfeo-apple-cast-btn" title="Transmitir a Google Nest Mini">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="orfeo-apple-progress-wrap">
+                    <input type="range" class="orfeo-apple-range" id="orfeo-apple-seek" min="0" max="100" step="0.1" value="0">
+                    <div class="orfeo-apple-time-row">
+                        <span id="orfeo-apple-time-current">0:00</span>
+                        <span id="orfeo-apple-time-remaining">-0:00</span>
+                    </div>
+                </div>
+
+                <div class="orfeo-apple-controls-row">
+                    <button type="button" class="orfeo-apple-ctrl-btn small" id="orfeo-apple-btn-shuffle" title="Aleatorio">
+                        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
+                    </button>
+                    <button type="button" class="orfeo-apple-ctrl-btn" id="orfeo-apple-btn-prev" title="Canción Anterior">
+                        <svg width="32" height="32" viewBox="0 0 24 24" fill="currentColor"><path d="M11 18V6l-8.5 6 8.5 6zm.5-6l8.5 6V6l-8.5 6z"/></svg>
+                    </button>
+                    <button type="button" class="orfeo-apple-ctrl-btn play-main" id="orfeo-apple-btn-play" title="Reproducir / Pausar (Espacio)">
+                        <svg id="orfeo-apple-play-svg" width="42" height="42" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                    </button>
+                    <button type="button" class="orfeo-apple-ctrl-btn" id="orfeo-apple-btn-next" title="Siguiente Canción">
+                        <svg width="32" height="32" viewBox="0 0 24 24" fill="currentColor"><path d="M4 18l8.5-6L4 6v12zm9-12v12l8.5-6L13 6z"/></svg>
+                    </button>
+                    <button type="button" class="orfeo-apple-ctrl-btn small" id="orfeo-apple-btn-repeat" title="Repetir Canción">
+                        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+                    </button>
+                </div>
+
+                <div class="orfeo-apple-volume-row">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M7 9v6h4l5 5V4l-5 5H7z"/></svg>
+                    <input type="range" class="orfeo-apple-range" id="orfeo-apple-volume" min="0" max="1" step="0.01" value="1">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>
+                </div>
+            </div>
+
+            <div class="orfeo-apple-right" style="position:relative;">
+                <div class="orfeo-apple-lyrics-scroll" id="orfeo-apple-right-scroll"></div>
+                <div class="orfeo-lrc-offset-bar" id="orfeo-lrc-offset-bar">
+                    <button type="button" onclick="adjustLyricOffset(-0.25)" title="Retrasar letra 0.25s ([)">-0.25s</button>
+                    <span id="orfeo-lrc-offset-lbl" style="min-width:60px;text-align:center;">Sync: 0.0s</span>
+                    <button type="button" onclick="adjustLyricOffset(+0.25)" title="Adelantar letra 0.25s (])">+0.25s</button>
+                    <button type="button" onclick="adjustLyricOffset(0, true)" title="Resetear offset (\)" style="opacity:0.75;">↺</button>
+                </div>
+            </div>
+        </div>
+
+        <button type="button" class="orfeo-apple-bottom-right-btn active" id="orfeo-apple-mode-toggle" title="Alternar entre Letras Sincronizadas y Selección Rápida">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-3 11H7v-2h10v2zm0-3H7V8h10v2z"/></svg>
+        </button>
+    </div>
+
+    <audio id="orfeo-audio" preload="auto"></audio>
+
+    <script>
+        let NAVIDROME_BASE = "http://192.168.100.92:4533";
+        const LOCAL_API = "http://127.0.0.1:4539";
+        const audio = document.getElementById("orfeo-audio");
+
+        const SVG_PLAY_SMALL = `<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`;
+        const SVG_PLAYING_WAVE = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="4" y1="10" x2="4" y2="18"/><line x1="10" y1="5" x2="10" y2="18"/><line x1="16" y1="12" x2="16" y2="18"/><line x1="22" y1="7" x2="22" y2="18"/></svg>`;
+        const SVG_DL = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`;
+        const SVG_CHECK = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`;
+
+        let allSongs = [];
+        let filteredSongs = [];
+        let localSongIds = new Set();
+        let serverOnline = true;
+        let currentSong = null;
+        let currentSongIndex = -1;
+        let isShuffle = false;
+        let isRepeat = false;
+        let isCasting = false;
+        let isEcoMode = localStorage.getItem("orfeo_eco_mode") === "1";
+        let isWindowInBackground = false;
+        let rightPaneMode = "lyrics";
+        let currentLyrics = [];
+        let isSyncedLyrics = false;
+        let activeLyricIndex = -1;
+        let playbackHistory = [];
+        let isNavigatingHistory = false;
+        let favorites = new Set(JSON.parse(localStorage.getItem("orfeo_favorites") || "[]"));
+        let viewMode = "all";
+
+        window.setOrfeoWindowBackground = function (isBg) {
+            isWindowInBackground = !!isBg;
+            document.body.classList.toggle("orfeo-window-bg", isWindowInBackground);
+        };
+
+        document.addEventListener("visibilitychange", () => {
+            window.setOrfeoWindowBackground(document.hidden);
+        });
+
+        // 1. Modo Juego / Estudio
+        function applyEcoMode(state) {
+            isEcoMode = state;
+            localStorage.setItem("orfeo_eco_mode", isEcoMode ? "1" : "0");
+            document.body.classList.toggle("orfeo-eco-active", isEcoMode);
+            const btn = document.getElementById("btn-eco-mode");
+            const lbl = document.getElementById("eco-mode-label");
+            btn.classList.toggle("active", isEcoMode);
+            lbl.textContent = isEcoMode ? "Modo Juego: ON" : "Modo Juego";
+        }
+        applyEcoMode(isEcoMode);
+
+        document.getElementById("btn-eco-mode").addEventListener("click", () => {
+            applyEcoMode(!isEcoMode);
+        });
+
+        // 2. Burbujas Aero Sutiles
+        (function initBubbles() {
+            const container = document.getElementById("orfeo-aero-bubbles");
+            const specs = [
+                { left: "8%", size: 22, dur: "16s", delay: "0s" },
+                { left: "22%", size: 38, dur: "21s", delay: "2s" },
+                { left: "44%", size: 26, dur: "18s", delay: "4s" },
+                { left: "68%", size: 34, dur: "20s", delay: "1s" },
+                { left: "86%", size: 24, dur: "17s", delay: "3s" }
+            ];
+            specs.forEach(b => {
+                const el = document.createElement("div");
+                el.className = "aero-bubble";
+                el.style.left = b.left;
+                el.style.width = `${b.size}px`;
+                el.style.height = `${b.size}px`;
+                el.style.animationDuration = b.dur;
+                el.style.animationDelay = b.delay;
+                container.appendChild(el);
+            });
+        })();
+
+        // 3. Selector de Temas
+        const THEMES = ["frutiger", "cyberpunk", "apple"];
+        let currentTheme = localStorage.getItem("orfeo_desktop_theme") || "apple";
+
+        function applyTheme(theme) {
+            if (!THEMES.includes(theme)) theme = "apple";
+            currentTheme = theme;
+            localStorage.setItem("orfeo_desktop_theme", theme);
+            THEMES.forEach(t => document.body.classList.remove(`orfeo-theme-${t}`));
+            document.body.classList.add(`orfeo-theme-${theme}`);
+            document.querySelectorAll(".orfeo-theme-btn").forEach(btn => {
+                btn.classList.toggle("active", btn.dataset.theme === theme);
+            });
+        }
+        applyTheme(currentTheme);
+
+        document.getElementById("orfeo-theme-switcher").addEventListener("click", (e) => {
+            const btn = e.target.closest(".orfeo-theme-btn");
+            if (btn && btn.dataset.theme) applyTheme(btn.dataset.theme);
+        });
+
+        // 4. Motor Canvas 2D de Degradados Fluidos Adaptativos (Estilo Apple Music Aurora)
+        const coverCanvas = document.createElement("canvas");
+        coverCanvas.width = 40;
+        coverCanvas.height = 40;
+        const coverCtx = coverCanvas.getContext("2d", { willReadFrequently: true });
+
+        const bgCanvas = document.getElementById("orfeo-immersive-canvas");
+        const bgCtx = bgCanvas.getContext("2d");
+
+        const VIBRANT_PALETTES = [
+            [[34, 197, 94], [14, 165, 233], [99, 102, 241], [245, 158, 11]],
+            [[236, 72, 153], [139, 92, 246], [6, 182, 212], [59, 130, 246]],
+            [[20, 184, 166], [2, 132, 199], [124, 58, 237], [244, 63, 94]],
+            [[249, 115, 22], [225, 29, 72], [126, 34, 206], [2, 132, 199]],
+            [[168, 85, 247], [59, 130, 246], [236, 72, 153], [244, 63, 94]]
+        ];
+
+        let targetOrbs = [[18, 24, 38], [30, 41, 59], [15, 23, 42], [36, 48, 68]];
+        let currentOrbs = targetOrbs.map(c => [...c]);
+        let meshPhase = 0;
+        let colorLerpRate = 0.08;
+
+        function rgbToHls(r, g, b) {
+            r /= 255; g /= 255; b /= 255;
+            const max = Math.max(r, g, b), min = Math.min(r, g, b);
+            let h = 0, s = 0, l = (max + min) / 2;
+            if (max !== min) {
+                const d = max - min;
+                s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+                switch (max) {
+                    case r: h = (g - b) / d + (g < b ? 6 : 0); break;
+                    case g: h = (b - r) / d + 2; break;
+                    case b: h = (r - g) / d + 4; break;
+                }
+                h /= 6;
+            }
+            return [h, l, s];
+        }
+
+        function hlsToRgb(h, l, s) {
+            let r, g, b;
+            if (s === 0) {
+                r = g = b = l;
+            } else {
+                const hue2rgb = (p, q, t) => {
+                    if (t < 0) t += 1;
+                    if (t > 1) t -= 1;
+                    if (t < 1/6) return p + (q - p) * 6 * t;
+                    if (t < 1/2) return q;
+                    if (t < 2/3) return p + (q - p) * (2/3 - t) * 6;
+                    return p;
+                };
+                const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+                const p = 2 * l - q;
+                r = hue2rgb(p, q, h + 1/3);
+                g = hue2rgb(p, q, h);
+                b = hue2rgb(p, q, h - 1/3);
+            }
+            return [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)];
+        }
+
+        function extractPaletteFromCover(imgEl, fallbackName) {
+            try {
+                const nw = imgEl.naturalWidth || 320;
+                const nh = imgEl.naturalHeight || 320;
+                if (nw > 16 && nh > 16) {
+                    coverCtx.clearRect(0, 0, 40, 40);
+                    coverCtx.drawImage(imgEl, 0, 0, nw, nh, 0, 0, 40, 40);
+                    const imgData = coverCtx.getImageData(0, 0, 40, 40).data;
+
+                    // Cuantización de color en cubos RGB
+                    const colorBins = {};
+                    for (let i = 0; i < imgData.length; i += 4) {
+                        const r = imgData[i], g = imgData[i + 1], b = imgData[i + 2], a = imgData[i + 3];
+                        if (a < 100) continue;
+                        const qr = (r >> 4) << 4;
+                        const qg = (g >> 4) << 4;
+                        const qb = (b >> 4) << 4;
+                        const key = (qr << 16) | (qg << 8) | qb;
+                        if (!colorBins[key]) {
+                            colorBins[key] = { count: 0, r: 0, g: 0, b: 0 };
+                        }
+                        colorBins[key].count++;
+                        colorBins[key].r += r;
+                        colorBins[key].g += g;
+                        colorBins[key].b += b;
+                    }
+
+                    const candidates = Object.values(colorBins).map(bin => {
+                        const r = Math.round(bin.r / bin.count);
+                        const g = Math.round(bin.g / bin.count);
+                        const b = Math.round(bin.b / bin.count);
+                        const [h, l, s] = rgbToHls(r, g, b);
+                        const chroma = (Math.max(r, g, b) - Math.min(r, g, b)) / 255;
+                        const weight = Math.sqrt(bin.count) * (1.0 + chroma * 1.6);
+                        return { r, g, b, h, l, s, weight };
+                    });
+
+                    candidates.sort((a, b) => b.weight - a.weight);
+
+                    const chosen = [];
+                    for (const cand of candidates) {
+                        const tooClose = chosen.some(c => {
+                            const dr = c[0] - cand.r;
+                            const dg = c[1] - cand.g;
+                            const db = c[2] - cand.b;
+                            return Math.sqrt(dr * dr + dg * dg + db * db) < 22;
+                        });
+
+                        if (!tooClose) {
+                            chosen.push([cand.r, cand.g, cand.b]);
+                            if (chosen.length === 4) break;
+                        }
+                    }
+
+                    if (chosen.length > 0) {
+                        const prime = chosen[0];
+                        const [ph, pl, ps] = rgbToHls(prime[0], prime[1], prime[2]);
+
+                        if (ps < 0.12) {
+                            // Paleta neutra para carátulas sepia/monocromo/blanco y negro
+                            while (chosen.length < 4) {
+                                if (chosen.length === 1) chosen.push([Math.round(prime[0] * 0.45), Math.round(prime[1] * 0.45), Math.round(prime[2] * 0.45)]);
+                                else if (chosen.length === 2) chosen.push([Math.min(220, Math.round(prime[0] * 1.25 + 15)), Math.min(220, Math.round(prime[1] * 1.25 + 15)), Math.min(220, Math.round(prime[2] * 1.25 + 15))]);
+                                else chosen.push([Math.min(200, Math.round(prime[0] * 0.70 + 8)), Math.min(200, Math.round(prime[1] * 0.70 + 8)), Math.min(200, Math.round(prime[2] * 0.70 + 8))]);
+                            }
+                            return chosen;
+                        }
+
+                        while (chosen.length < 4) {
+                            if (chosen.length === 1) {
+                                chosen.push(hlsToRgb(ph, Math.max(0.12, pl * 0.55), ps * 0.9));
+                            } else if (chosen.length === 2) {
+                                chosen.push(hlsToRgb(ph, Math.min(0.70, pl * 1.35 + 0.1), Math.min(1.0, ps * 1.15)));
+                            } else {
+                                chosen.push(hlsToRgb(ph, 0.08, ps * 0.5));
+                            }
+                        }
+                        return chosen;
+                    }
+                }
+            } catch (err) {
+                console.warn("[Orfeo Color] Error extrayendo paleta:", err);
+            }
+
+            return [
+                [18, 24, 38],
+                [30, 41, 59],
+                [15, 23, 42],
+                [36, 48, 68]
+            ];
+        }
+
+        function updateAnimatedGradientFromCover(imgEl, songTitle) {
+            targetOrbs = extractPaletteFromCover(imgEl, songTitle);
+            drawFluidCanvasFrame();
+        }
+
+        function drawFluidCanvasFrame() {
+            const W = bgCanvas.width;
+            const H = bgCanvas.height;
+
+            // Interpolación suave hacia la nueva paleta
+            for (let i = 0; i < 4; i++) {
+                for (let c = 0; c < 3; c++) {
+                    currentOrbs[i][c] += (targetOrbs[i][c] - currentOrbs[i][c]) * colorLerpRate;
+                }
+            }
+
+            // 1. Base atmosférica oscura profunda derivada de la paleta
+            const baseR = Math.round((currentOrbs[0][0] * 0.18 + currentOrbs[1][0] * 0.08));
+            const baseG = Math.round((currentOrbs[0][1] * 0.18 + currentOrbs[1][1] * 0.08));
+            const baseB = Math.round((currentOrbs[0][2] * 0.20 + currentOrbs[1][2] * 0.10));
+            bgCtx.globalCompositeOperation = "source-over";
+            bgCtx.globalAlpha = 1.0;
+            bgCtx.fillStyle = `rgb(${baseR}, ${baseG}, ${baseB})`;
+            bgCtx.fillRect(0, 0, W, H);
+
+            // 2. Proyección suave rotatoria de la carátula real para preservar todos sus matices espaciales
+            const coverImg = document.getElementById("orfeo-apple-cover-img");
+            if (coverImg && coverImg.complete && coverImg.naturalWidth > 64) {
+                try {
+                    const nw = coverImg.naturalWidth, nh = coverImg.naturalHeight;
+                    const side = Math.floor(Math.min(nw, nh) * 0.78);
+                    const sx = Math.floor((nw - side) / 2);
+                    const sy = Math.floor((nh - side) / 2);
+
+                    bgCtx.save();
+                    bgCtx.globalAlpha = 0.34;
+                    bgCtx.translate(W * 0.46, H * 0.50);
+                    bgCtx.rotate(meshPhase * 0.18);
+                    bgCtx.drawImage(coverImg, sx, sy, side, side, -W * 0.72, -H * 0.72, W * 1.44, H * 1.44);
+                    bgCtx.restore();
+                } catch (e) {}
+            }
+
+            // 3. 4 Orbes cromáticos diferenciados por cuadrante con órbitas amplias (radios 0.48W a 0.60W para evitar mezcla plana)
+            const coords = [
+                { x: W * (0.20 + 0.22 * Math.sin(meshPhase * 0.72)),       y: H * (0.24 + 0.22 * Math.cos(meshPhase * 0.88)),       r: W * 0.56 },
+                { x: W * (0.80 + 0.20 * Math.cos(meshPhase * 0.65 + 1.2)), y: H * (0.26 + 0.22 * Math.sin(meshPhase * 0.75)),       r: W * 0.54 },
+                { x: W * (0.76 + 0.22 * Math.sin(meshPhase * 0.58 + 2.4)), y: H * (0.78 + 0.20 * Math.cos(meshPhase * 0.70 + 1.5)), r: W * 0.58 },
+                { x: W * (0.24 + 0.20 * Math.cos(meshPhase * 0.62 + 3.1)), y: H * (0.76 + 0.22 * Math.sin(meshPhase * 0.82 + 2.0)), r: W * 0.52 }
+            ];
+
+            coords.forEach((pt, idx) => {
+                const rgb = currentOrbs[idx].map(Math.round);
+                const grad = bgCtx.createRadialGradient(pt.x, pt.y, 2, pt.x, pt.y, pt.r);
+                grad.addColorStop(0, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.86)`);
+                grad.addColorStop(0.42, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.52)`);
+                grad.addColorStop(0.78, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.16)`);
+                grad.addColorStop(1, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0)`);
+                bgCtx.fillStyle = grad;
+                bgCtx.fillRect(0, 0, W, H);
+            });
+
+            // 4. Bolsillo dinámico de contraste oscuro para dar profundidad 3D tipo aurora
+            const shadowX = W * (0.50 + 0.24 * Math.sin(meshPhase * 0.45 + 0.8));
+            const shadowY = H * (0.50 + 0.24 * Math.cos(meshPhase * 0.52 + 1.9));
+            const shadowGrad = bgCtx.createRadialGradient(shadowX, shadowY, 4, shadowX, shadowY, W * 0.48);
+            shadowGrad.addColorStop(0, "rgba(4, 6, 12, 0.52)");
+            shadowGrad.addColorStop(0.55, "rgba(4, 6, 12, 0.22)");
+            shadowGrad.addColorStop(1, "rgba(4, 6, 12, 0)");
+            bgCtx.fillStyle = shadowGrad;
+            bgCtx.fillRect(0, 0, W, H);
+        }
+
+        // Bucle de animación fluida continua (30 fps) — sólo pausa en Modo Juego explícito
+        setInterval(() => {
+            if (isEcoMode) return;
+            const modal = document.getElementById("orfeo-apple-player");
+            if (!modal || !modal.classList.contains("open")) return;
+            meshPhase += 0.028;
+            drawFluidCanvasFrame();
+        }, 33);
+
+        drawFluidCanvasFrame();
+
+        function updateSplash(percent, text) {
+            const fill = document.getElementById("splash-bar-fill");
+            const lbl = document.getElementById("splash-status-lbl");
+            if (fill) fill.style.width = `${Math.min(100, Math.max(0, percent))}%`;
+            if (lbl && text) lbl.textContent = text;
+        }
+
+        async function dismissSplash() {
+            const splash = document.getElementById("orfeo-splash-screen");
+            if (!splash) return;
+            updateSplash(100, "¡Biblioteca acústica lista!");
+            requestAnimationFrame(() => {
+                requestAnimationFrame(() => {
+                    setTimeout(() => {
+                        splash.classList.add("hidden");
+                        setTimeout(() => {
+                            if (splash.parentNode) splash.remove();
+                        }, 520);
+                    }, 140);
+                });
+            });
+        }
+
+        // Cache en memoria para carátulas servidas siempre desde el servidor local SSD (127.0.0.1:4539)
+        const preloadedCovers = new Set();
+        function preloadCover(song) {
+            if (!song || !song.has_cover || preloadedCovers.has(song.id)) return;
+            preloadedCovers.add(song.id);
+            const img = new Image();
+            img.crossOrigin = "anonymous";
+            img.src = `${LOCAL_API}/local/cover/${song.id}`;
+        }
+
+        function preloadAdjacentCovers(centerIdx) {
+            if (!filteredSongs || filteredSongs.length === 0) return;
+            for (let i = -3; i <= 6; i++) {
+                const targetIdx = (centerIdx + i + filteredSongs.length) % filteredSongs.length;
+                preloadCover(filteredSongs[targetIdx]);
+            }
+        }
+
+        // 5. Carga Híbrida (Catálogo Local SSD + Navidrome Odiseo) con Precarga de Carátulas
+        async function loadCatalog() {
+            updateSplash(15, "Conectando con Odiseo...");
+            try {
+                const res = await fetch(`${LOCAL_API}/local/catalog`);
+                updateSplash(35, "Leyendo catálogo acústico...");
+                const data = await res.json();
+                if (data.navidrome_url) {
+                    NAVIDROME_BASE = data.navidrome_url;
+                }
+                serverOnline = !!data.online;
+                localSongIds = new Set(data.local_ids || []);
+                allSongs = (data.songs || []).sort((a, b) => (a.title || "").localeCompare(b.title || ""));
+            } catch (err) {
+                try {
+                    updateSplash(30, "Conectando directo con Navidrome...");
+                    const res = await fetch(`${NAVIDROME_BASE}/api/orfeo/songs`);
+                    const data = await res.json();
+                    serverOnline = true;
+                    allSongs = (data.songs || []).sort((a, b) => (a.title || "").localeCompare(b.title || ""));
+                } catch (e) {
+                    serverOnline = false;
+                }
+            }
+
+            updateSplash(65, `Sincronizando y precargando carátulas en memoria...`);
+            // Precargar las primeras carátulas de la lista inmediatamente en caché
+            for (let i = 0; i < Math.min(24, allSongs.length); i++) {
+                preloadCover(allSongs[i]);
+            }
+
+            updateSplash(85, `Renderizando ${allSongs.length} pistas en memoria...`);
+            updateBadges();
+            filterSongs(document.getElementById("orfeo-search-input").value);
+
+            // Una vez construidas todas las filas de la tabla en el DOM:
+            updateSplash(98, "Optimizando aceleración gráfica...");
+            await dismissSplash();
+        }
+
+        function updateBadges() {
+            document.getElementById("badge-all-count").textContent = allSongs.length;
+            document.getElementById("badge-local-count").textContent = localSongIds.size;
+        }
+
+        function formatTime(sec) {
+            if (!sec || isNaN(sec) || sec < 0) return "0:00";
+            const m = Math.floor(sec / 60);
+            const s = Math.floor(sec % 60);
+            return `${m}:${s < 10 ? "0" : ""}${s}`;
+        }
+
+        function escapeHtml(str) {
+            return String(str || "")
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;");
+        }
+
+        function renderSongsTable() {
+            const tbody = document.getElementById("orfeo-songs-tbody");
+            const countEl = document.getElementById("orfeo-table-count");
+            const statusText = serverOnline
+                ? `Navidrome Conectado · ${localSongIds.size} en SSD Local`
+                : `Modo Offline Activo (${localSongIds.size} en SSD Local)`;
+            countEl.textContent = `${filteredSongs.length} pistas · ${statusText}`;
+
+            const currentId = currentSong ? currentSong.id : null;
+
+            tbody.innerHTML = filteredSongs.map((s, idx) => {
+                const isPlaying = s.id === currentId && !audio.paused;
+                const isLocal = localSongIds.has(s.id);
+                return `
+                    <tr class="orfeo-song-row" data-idx="${idx}" data-id="${s.id}">
+                        <td>
+                            <div class="orfeo-song-title-cell">
+                                <button type="button" class="orfeo-song-play-btn ${isPlaying ? "playing" : ""}">
+                                    ${isPlaying ? SVG_PLAYING_WAVE + "<span>Sonando</span>" : SVG_PLAY_SMALL + "<span>Reproducir</span>"}
+                                </button>
+                                <span class="orfeo-song-title-text">${escapeHtml(s.title)}</span>
+                            </div>
+                        </td>
+                        <td>
+                            <a href="#" class="orfeo-artist-link" data-artist="${escapeHtml(s.artist)}">${escapeHtml(s.artist)}</a>
+                        </td>
+                        <td>
+                            <div style="display:flex;align-items:center;justify-content:flex-end;gap:10px;">
+                                <button type="button" class="orfeo-dl-btn ${isLocal ? "saved" : ""}" data-dl-id="${s.id}" data-has-cover="${s.has_cover ? "1" : "0"}" title="${isLocal ? "Guardada en SSD local (Clic para eliminar copia local)" : "Guardar en SSD local"}">
+                                    ${isLocal ? SVG_CHECK + "<span>Local</span>" : SVG_DL + "<span>Local</span>"}
+                                </button>
+                                <span>${formatTime(s.duration)}</span>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            }).join("");
+        }
+
+        document.getElementById("orfeo-songs-tbody").addEventListener("click", async (e) => {
+            const dlBtn = e.target.closest(".orfeo-dl-btn");
+            if (dlBtn) {
+                e.stopPropagation();
+                const sid = dlBtn.dataset.dlId;
+                const hasCover = dlBtn.dataset.hasCover === "1";
+                await toggleSingleSongDownload(sid, hasCover, dlBtn);
+                return;
+            }
+
+            const artistLink = e.target.closest(".orfeo-artist-link");
+            if (artistLink) {
+                e.preventDefault();
+                e.stopPropagation();
+                const artist = artistLink.dataset.artist;
+                document.getElementById("orfeo-search-input").value = artist;
+                filterSongs(artist);
+                return;
+            }
+
+            const row = e.target.closest(".orfeo-song-row");
+            if (row) {
+                const targetId = row.dataset.id;
+                const targetIdx = parseInt(row.dataset.idx, 10);
+                if (currentSong && currentSong.id === targetId) {
+                    togglePlayPause();
+                    return;
+                }
+                const dir = (currentSongIndex >= 0 && targetIdx < currentSongIndex) ? -1 : 1;
+                playSongAtIndex(targetIdx, dir);
+            }
+        });
+
+        async function toggleSingleSongDownload(songId, hasCover, btnEl) {
+            const alreadyLocal = localSongIds.has(songId);
+            if (alreadyLocal) {
+                await fetch(`${LOCAL_API}/local/delete_one`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ id: songId })
+                }).catch(() => {});
+                localSongIds.delete(songId);
+                if (btnEl) {
+                    btnEl.classList.remove("saved");
+                    btnEl.innerHTML = SVG_DL + "<span>Local</span>";
+                }
+            } else {
+                if (btnEl) btnEl.innerHTML = "<span>...</span>";
+                try {
+                    const res = await fetch(`${LOCAL_API}/local/download_one`, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ id: songId, has_cover: hasCover })
+                    });
+                    const data = await res.json();
+                    if (data.ok) {
+                        localSongIds.add(songId);
+                        if (btnEl) {
+                            btnEl.classList.add("saved");
+                            btnEl.innerHTML = SVG_CHECK + "<span>Local</span>";
+                        }
+                    } else if (btnEl) {
+                        btnEl.innerHTML = "<span>Error</span>";
+                    }
+                } catch (e) {
+                    if (btnEl) btnEl.innerHTML = "<span>Error</span>";
+                }
+            }
+            updateBadges();
+            syncImmersiveDownloadButton();
+        }
+
+        let syncPollTimer = null;
+
+        document.getElementById("btn-sync-all").addEventListener("click", async () => {
+            const btn = document.getElementById("btn-sync-all");
+            const lbl = document.getElementById("sync-all-label");
+            const isSyncing = btn.classList.contains("active");
+            if (isSyncing) {
+                await fetch(`${LOCAL_API}/local/sync_all`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ action: "stop" })
+                }).catch(() => {});
+                btn.classList.remove("active");
+                lbl.textContent = "Sincronizar Biblioteca en Local";
+                return;
+            }
+
+            btn.classList.add("active");
+            lbl.textContent = "Iniciando sincronización...";
+            await fetch(`${LOCAL_API}/local/sync_all`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ action: "start", songs: allSongs })
+            }).catch(() => {});
+
+            if (!syncPollTimer) {
+                syncPollTimer = setInterval(checkBulkSyncProgress, 1500);
+            }
+        });
+
+        async function checkBulkSyncProgress() {
+            try {
+                const res = await fetch(`${LOCAL_API}/local/sync_status`);
+                const st = await res.json();
+                const btn = document.getElementById("btn-sync-all");
+                const lbl = document.getElementById("sync-all-label");
+                if (st.running) {
+                    btn.classList.add("active");
+                    lbl.textContent = `Guardando en SSD: ${st.done} / ${st.total} (Pausar)`;
+                    if (st.local_count !== localSongIds.size) {
+                        const catRes = await fetch(`${LOCAL_API}/local/catalog`);
+                        const catData = await catRes.json();
+                        localSongIds = new Set(catData.local_ids || []);
+                        updateBadges();
+                        renderSongsTable();
+                    }
+                } else if (btn.classList.contains("active")) {
+                    btn.classList.remove("active");
+                    lbl.textContent = "Biblioteca Sincronizada en Local";
+                    clearInterval(syncPollTimer);
+                    syncPollTimer = null;
+                    loadCatalog();
+                }
+            } catch (e) {}
+        }
+
+        function filterSongs(query) {
+            const q = (query || "").trim().toLowerCase();
+            let base = allSongs;
+            if (viewMode === "local") {
+                base = allSongs.filter(s => localSongIds.has(s.id));
+            } else if (viewMode === "favorites") {
+                base = allSongs.filter(s => favorites.has(s.id));
+            }
+            if (!q) {
+                filteredSongs = [...base];
+            } else {
+                filteredSongs = base.filter(s =>
+                    (s.title && s.title.toLowerCase().includes(q)) ||
+                    (s.artist && s.artist.toLowerCase().includes(q)) ||
+                    (s.album && s.album.toLowerCase().includes(q))
+                );
+            }
+            if (currentSong) {
+                currentSongIndex = filteredSongs.findIndex(s => s.id === currentSong.id);
+            } else {
+                currentSongIndex = -1;
+            }
+            renderSongsTable();
+        }
+
+        document.getElementById("orfeo-search-input").addEventListener("input", (e) => {
+            filterSongs(e.target.value);
+        });
+
+        // 6. Reproducción Priorizando SSD Local con Animación de Desplazamiento Fluida
+        let isTransitioningSong = false;
+        let transitionTimer = null;
+        const colorCache = new Map();
+
+        function playSongAtIndex(idx, dir = 1) {
+            if (idx < 0 || idx >= filteredSongs.length) return;
+            const song = filteredSongs[idx];
+            if (currentSong && currentSong.id !== song.id && !isNavigatingHistory) {
+                playbackHistory.push(currentSong.id);
+                if (playbackHistory.length > 60) playbackHistory.shift();
+            }
+            const isChange = !currentSong || currentSong.id !== song.id;
+            currentSong = song;
+            currentSongIndex = idx;
+
+            preloadAdjacentCovers(idx);
+
+            const card = document.getElementById("orfeo-track-card");
+            const modal = document.getElementById("orfeo-apple-player");
+            const isImmersiveOpen = modal && modal.classList.contains("open");
+
+            if (isChange && isImmersiveOpen && card) {
+                if (transitionTimer) {
+                    clearTimeout(transitionTimer);
+                    transitionTimer = null;
+                }
+                isTransitioningSong = true;
+                const outClass = dir >= 0 ? "slide-out-next" : "slide-out-prev";
+                const inClass = dir >= 0 ? "slide-in-next" : "slide-in-prev";
+
+                card.classList.remove("slide-out-next", "slide-out-prev", "slide-in-next", "slide-in-prev");
+                void card.offsetWidth;
+
+                // Impulso y oleada cromática del gradiente en sincronía con el deslizamiento
+                meshPhase += (dir >= 0 ? 0.38 : -0.38);
+                colorLerpRate = 0.16;
+
+                card.classList.add(outClass);
+
+                transitionTimer = setTimeout(() => {
+                    executeSongLoad(song, idx);
+
+                    card.style.transition = "none";
+                    card.classList.remove("slide-out-next", "slide-out-prev");
+                    card.classList.add(inClass);
+                    void card.offsetWidth;
+
+                    card.style.transition = "";
+                    card.classList.remove(inClass);
+
+                    transitionTimer = setTimeout(() => {
+                        isTransitioningSong = false;
+                        colorLerpRate = 0.05;
+                    }, 320);
+                }, 160);
+            } else {
+                executeSongLoad(song, idx);
+            }
+        }
+
+        // Reloj Híbrido de Alta Precisión (Inmune a bloqueos de GST_QUERY_POSITION en FLAC 24-bit de WebKit2GTK)
+        let clockBaseTime = 0;
+        let clockBasePerf = 0;
+        let clockLastRawAudioTime = -1;
+        let clockIsRunning = false;
+
+        function resetPlaybackClock(startSec = 0) {
+            clockBaseTime = startSec;
+            clockBasePerf = performance.now();
+            clockLastRawAudioTime = startSec;
+            clockIsRunning = !audio.paused;
+        }
+
+        function setPlaybackTime(targetSec) {
+            const safeSec = Math.max(0, targetSec || 0);
+            clockBaseTime = safeSec;
+            clockBasePerf = performance.now();
+            clockLastRawAudioTime = safeSec;
+            try {
+                audio.currentTime = safeSec;
+            } catch (e) {}
+            syncPlaybackProgress();
+        }
+
+        function getCurrentSongDuration() {
+            const rawDur = audio.duration;
+            if (rawDur && isFinite(rawDur) && rawDur > 1) {
+                return rawDur;
+            }
+            return (currentSong && currentSong.duration) ? currentSong.duration : 0;
+        }
+
+        function getEffectiveCurrentTime() {
+            if (audio && !isNaN(audio.currentTime)) {
+                return audio.currentTime;
+            }
+            return 0;
+        }
+
+        function showOrfeoToast(msg) {
+            let t = document.getElementById("orfeo-global-toast");
+            if (!t) {
+                t = document.createElement("div");
+                t.id = "orfeo-global-toast";
+                t.style.cssText = "position:fixed;bottom:90px;left:50%;transform:translateX(-50%);background:rgba(20,24,35,0.92);border:1px solid rgba(255,255,255,0.18);backdrop-filter:blur(16px);color:#fff;padding:8px 18px;border-radius:24px;font-size:13px;font-weight:600;z-index:99999999;box-shadow:0 6px 20px rgba(0,0,0,0.5);pointer-events:none;transition:opacity 0.25s ease;opacity:0;";
+                document.body.appendChild(t);
+            }
+            t.textContent = msg;
+            t.style.opacity = "1";
+            clearTimeout(t._tid);
+            t._tid = setTimeout(() => { t.style.opacity = "0"; }, 1800);
+        }
+
+        function adjustLyricOffset(delta, reset) {
+            if (!currentSong) return;
+            const songId = currentSong.id;
+            let cur = reset ? 0 : parseFloat(localStorage.getItem(`orfeo_lrc_offset_${songId}`) || "0") + delta;
+            cur = Math.round(cur * 100) / 100;
+            localStorage.setItem(`orfeo_lrc_offset_${songId}`, cur.toString());
+            const lbl = document.getElementById("orfeo-lrc-offset-lbl");
+            const sign = cur > 0 ? "+" : "";
+            if (lbl) lbl.textContent = `Sync: ${sign}${cur.toFixed(2)}s`;
+            showOrfeoToast(`⏱️ Sincronización de letra: ${sign}${cur.toFixed(2)}s`);
+            activeLyricIndex = -1;
+            syncPlaybackProgress();
+        }
+
+        function executeSongLoad(song, idx) {
+            const isLocal = localSongIds.has(song.id);
+
+            const streamUrl = isLocal
+                ? `${LOCAL_API}/local/stream/${song.id}`
+                : `${NAVIDROME_BASE}/api/orfeo/stream/${song.id}`;
+
+            const coverUrl = song.has_cover
+                ? `${LOCAL_API}/local/cover/${song.id}`
+                : "orfeo-icon.png";
+
+            resetPlaybackClock(0);
+            activeLyricIndex = -1;
+
+            audio.src = streamUrl;
+            const playPromise = audio.play();
+            if (playPromise !== undefined) {
+                playPromise.then(() => {
+                    clockBasePerf = performance.now();
+                    clockIsRunning = true;
+                }).catch(() => {});
+            }
+
+            const bpCover = document.getElementById("bp-cover");
+            const appleCover = document.getElementById("orfeo-apple-cover-img");
+
+            bpCover.onerror = function() { this.src = "orfeo-icon.png"; };
+            appleCover.onerror = function() { this.src = "orfeo-icon.png"; };
+
+            appleCover.onload = function() {
+                if (!colorCache.has(song.id)) {
+                    const extracted = extractPaletteFromCover(appleCover, song.title);
+                    if (extracted && extracted.length === 4) {
+                        targetOrbs = extracted;
+                        drawFluidCanvasFrame();
+                    }
+                } else {
+                    drawFluidCanvasFrame();
+                }
+            };
+
+            document.getElementById("bp-title").textContent = song.title;
+            document.getElementById("bp-artist").textContent = song.artist;
+            bpCover.src = coverUrl;
+            document.getElementById("bp-source-tag").textContent = isLocal ? "SSD Local" : "Navidrome LAN";
+
+            document.getElementById("orfeo-apple-title").textContent = song.title;
+            document.getElementById("orfeo-apple-subtitle").textContent = song.artist;
+            appleCover.src = coverUrl;
+            document.getElementById("orfeo-apple-fav-btn").classList.toggle("active", favorites.has(song.id));
+
+            // Sincronizar colores reales extraídos directamente de la carátula en servidor local
+            if (colorCache.has(song.id)) {
+                targetOrbs = colorCache.get(song.id);
+                colorLerpRate = 0.18;
+                setTimeout(() => { colorLerpRate = 0.06; }, 1200);
+                drawFluidCanvasFrame();
+            } else {
+                fetch(`${LOCAL_API}/local/colors/${song.id}`)
+                    .then(r => r.json())
+                    .then(data => {
+                        if (data && data.colors && data.colors.length === 4) {
+                            colorCache.set(song.id, data.colors);
+                            targetOrbs = data.colors;
+                            colorLerpRate = 0.18;
+                            setTimeout(() => { colorLerpRate = 0.06; }, 1200);
+                            drawFluidCanvasFrame();
+                        }
+                    })
+                    .catch(() => {});
+            }
+
+            syncImmersiveDownloadButton();
+            updateActiveRowButtons();
+            syncPlaybackProgress();
+            fetchLyricsForTrack(song.title, song.artist, song.duration || getCurrentSongDuration());
+        }
+
+        function syncImmersiveDownloadButton() {
+            const dlBtn = document.getElementById("orfeo-apple-dl-btn");
+            if (!currentSong || !dlBtn) return;
+            const isLocal = localSongIds.has(currentSong.id);
+            dlBtn.classList.toggle("active", isLocal);
+            dlBtn.innerHTML = isLocal ? SVG_CHECK : SVG_DL;
+        }
+
+        document.getElementById("orfeo-apple-dl-btn").addEventListener("click", async () => {
+            if (!currentSong) return;
+            await toggleSingleSongDownload(currentSong.id, currentSong.has_cover, null);
+            renderSongsTable();
+        });
+
+        let lastActiveRowId = null;
+
+        function updateActiveRowButtons() {
+            const currentId = currentSong ? currentSong.id : null;
+            const isPlaying = !audio.paused && !!currentId;
+
+            if (lastActiveRowId && lastActiveRowId !== currentId) {
+                const prevRow = document.querySelector(`#orfeo-songs-tbody .orfeo-song-row[data-id="${lastActiveRowId}"]`);
+                if (prevRow) {
+                    prevRow.classList.remove("playing-row");
+                    const btn = prevRow.querySelector(".orfeo-song-play-btn");
+                    if (btn) {
+                        btn.classList.remove("playing");
+                        btn.innerHTML = SVG_PLAY_SMALL + "<span>Reproducir</span>";
+                    }
+                }
+            }
+
+            if (currentId) {
+                const currRow = document.querySelector(`#orfeo-songs-tbody .orfeo-song-row[data-id="${currentId}"]`);
+                if (currRow) {
+                    currRow.classList.toggle("playing-row", isPlaying);
+                    const btn = currRow.querySelector(".orfeo-song-play-btn");
+                    if (btn) {
+                        btn.classList.toggle("playing", isPlaying);
+                        btn.innerHTML = isPlaying
+                            ? SVG_PLAYING_WAVE + "<span>Sonando</span>"
+                            : SVG_PLAY_SMALL + "<span>Reproducir</span>";
+                    }
+                }
+                lastActiveRowId = currentId;
+            }
+        }
+
+        function playPrev() {
+            const list = filteredSongs.length > 0 ? filteredSongs : allSongs;
+            if (list.length === 0) return;
+
+            // En modo aleatorio (o con historial activo), retroceder a la canción recién escuchada del historial
+            if (playbackHistory.length > 0) {
+                const prevId = playbackHistory.pop();
+                const targetIdx = list.findIndex(s => s.id === prevId);
+                if (targetIdx >= 0) {
+                    isNavigatingHistory = true;
+                    playSongAtIndex(targetIdx, -1);
+                    isNavigatingHistory = false;
+                    return;
+                }
+            }
+
+            // Si está en modo aleatorio y no hay historial previo, reiniciar la pista actual
+            if (isShuffle) {
+                setPlaybackTime(0);
+                showOrfeoToast("Inicio de la lista aleatoria");
+                return;
+            }
+
+            // Fallback si no hay historial previo en modo secuencial: pista anterior de la lista
+            let curIdx = currentSong ? list.findIndex(s => s.id === currentSong.id) : 0;
+            let prevIdx = (curIdx - 1 + list.length) % list.length;
+            isNavigatingHistory = true;
+            playSongAtIndex(prevIdx, -1);
+            isNavigatingHistory = false;
+        }
+
+        function playNext(dir = 1) {
+            const list = filteredSongs.length > 0 ? filteredSongs : allSongs;
+            if (list.length === 0) return;
+
+            let curIdx = currentSong ? list.findIndex(s => s.id === currentSong.id) : -1;
+
+            if (isShuffle) {
+                // Al avanzar con azar activo, siempre se salta a una nueva pista aleatoria
+                if (list.length === 1) {
+                    playSongAtIndex(0, 1);
+                    return;
+                }
+                let randIdx = Math.floor(Math.random() * (list.length - 1));
+                if (curIdx >= 0 && randIdx >= curIdx) {
+                    randIdx += 1;
+                }
+                playSongAtIndex(randIdx, 1);
+            } else {
+                let nextIdx = 0;
+                if (curIdx >= 0) {
+                    nextIdx = (curIdx + 1) % list.length;
+                }
+                playSongAtIndex(nextIdx, 1);
+            }
+        }
+
+        function togglePlayPause() {
+            if (!audio.src && filteredSongs.length > 0) {
+                playSongAtIndex(0);
+                return;
+            }
+            if (audio.paused) audio.play();
+            else audio.pause();
+        }
+
+        audio.addEventListener("play", () => {
+            clockBasePerf = performance.now();
+            clockIsRunning = true;
+            const pauseIcon = `<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>`;
+            document.getElementById("bp-play-svg").innerHTML = pauseIcon;
+            document.getElementById("orfeo-apple-play-svg").innerHTML = pauseIcon;
+            document.getElementById("orfeo-apple-cover-wrap").classList.remove("paused");
+            const playAllLbl = document.getElementById("btn-play-all-label");
+            if (playAllLbl) playAllLbl.textContent = "Pausar";
+            updateActiveRowButtons();
+        });
+
+        audio.addEventListener("playing", () => {
+            clockBasePerf = performance.now();
+            clockIsRunning = true;
+        });
+
+        audio.addEventListener("waiting", () => {
+            clockBaseTime = getEffectiveCurrentTime();
+            clockBasePerf = performance.now();
+            clockIsRunning = false;
+        });
+
+        audio.addEventListener("pause", () => {
+            clockBaseTime = getEffectiveCurrentTime();
+            clockBasePerf = performance.now();
+            clockIsRunning = false;
+            const playIcon = `<path d="M8 5v14l11-7z"/>`;
+            document.getElementById("bp-play-svg").innerHTML = playIcon;
+            document.getElementById("orfeo-apple-play-svg").innerHTML = playIcon;
+            document.getElementById("orfeo-apple-cover-wrap").classList.add("paused");
+            const playAllLbl = document.getElementById("btn-play-all-label");
+            if (playAllLbl) playAllLbl.textContent = "Reproducir";
+            updateActiveRowButtons();
+        });
+
+        audio.addEventListener("ended", () => {
+            clockIsRunning = false;
+            if (!isRepeat) playNext(1);
+            else {
+                resetPlaybackClock(0);
+                audio.play().catch(() => {});
+            }
+        });
+
+        function syncPlaybackProgress() {
+            const cur = getEffectiveCurrentTime();
+            const dur = getCurrentSongDuration();
+            const pct = dur > 0 ? Math.min(100, Math.max(0, (cur / dur) * 100)) : 0;
+
+            document.getElementById("bp-time-cur").textContent = formatTime(cur);
+            document.getElementById("bp-time-dur").textContent = formatTime(dur);
+            const bpSeek = document.getElementById("bp-seek");
+            if (document.activeElement !== bpSeek) {
+                bpSeek.value = pct;
+                bpSeek.style.background = `linear-gradient(90deg, var(--accent-primary) ${pct}%, rgba(255,255,255,0.18) ${pct}%)`;
+            }
+
+            document.getElementById("orfeo-apple-time-current").textContent = formatTime(cur);
+            document.getElementById("orfeo-apple-time-remaining").textContent = `-${formatTime(Math.max(0, dur - cur))}`;
+            const apSeek = document.getElementById("orfeo-apple-seek");
+            if (document.activeElement !== apSeek) {
+                apSeek.value = pct;
+                apSeek.style.background = `linear-gradient(90deg, #ffffff ${pct}%, rgba(255,255,255,0.24) ${pct}%)`;
+            }
+
+            if (rightPaneMode === "lyrics" && currentLyrics.length > 0) {
+                const songId = currentSong ? currentSong.id : "";
+                const userOffset = parseFloat(localStorage.getItem(`orfeo_lrc_offset_${songId}`) || "0");
+                const effectiveLyricTime = cur + userOffset;
+
+                const offLbl = document.getElementById("orfeo-lrc-offset-lbl");
+                if (offLbl) {
+                    const sign = userOffset > 0 ? "+" : "";
+                    offLbl.textContent = `Sync: ${sign}${userOffset.toFixed(2)}s`;
+                }
+
+                let newIdx = -1;
+                if (isSyncedLyrics) {
+                    if (currentLyrics.length > 0 && effectiveLyricTime >= currentLyrics[0].time) {
+                        for (let i = 0; i < currentLyrics.length; i++) {
+                            if (effectiveLyricTime >= currentLyrics[i].time) newIdx = i;
+                            else break;
+                        }
+                    }
+                } else if (dur > 0) {
+                    newIdx = Math.min(currentLyrics.length - 1, Math.floor((effectiveLyricTime / dur) * currentLyrics.length));
+                }
+
+                if (newIdx !== activeLyricIndex) {
+                    activeLyricIndex = newIdx;
+                    const container = document.getElementById("orfeo-apple-right-scroll");
+                    if (container) {
+                        const introEl = container.querySelector(".orfeo-lyric-intro");
+                        if (introEl) introEl.style.opacity = activeLyricIndex === -1 ? "0.9" : "0.2";
+
+                        const lines = container.querySelectorAll(".orfeo-lyric-line");
+                        lines.forEach((l, idx) => l.classList.toggle("active", idx === activeLyricIndex));
+                        if (activeLyricIndex >= 0 && lines[activeLyricIndex]) {
+                            lines[activeLyricIndex].scrollIntoView({ behavior: "smooth", block: "center" });
+                        } else if (activeLyricIndex === -1) {
+                            container.scrollTo({ top: 0, behavior: "smooth" });
+                        }
+                    }
+                }
+            }
+        }
+
+        audio.addEventListener("timeupdate", syncPlaybackProgress);
+        setInterval(() => {
+            if (!audio.paused && currentSong) {
+                syncPlaybackProgress();
+            }
+        }, 200);
+
+        // Controles de Transporte Sincronizados
+        document.getElementById("bp-btn-play").addEventListener("click", togglePlayPause);
+        document.getElementById("orfeo-apple-btn-play").addEventListener("click", togglePlayPause);
+        document.getElementById("bp-btn-prev").addEventListener("click", playPrev);
+        document.getElementById("orfeo-apple-btn-prev").addEventListener("click", playPrev);
+        document.getElementById("bp-btn-next").addEventListener("click", () => playNext(1));
+        document.getElementById("orfeo-apple-btn-next").addEventListener("click", () => playNext(1));
+
+        function setShuffleState(val) {
+            isShuffle = val;
+            document.getElementById("bp-btn-shuffle").classList.toggle("active", isShuffle);
+            document.getElementById("orfeo-apple-btn-shuffle").classList.toggle("active", isShuffle);
+        }
+
+        function setRepeatState(val) {
+            isRepeat = val;
+            audio.loop = isRepeat;
+            document.getElementById("bp-btn-repeat").classList.toggle("active", isRepeat);
+            document.getElementById("orfeo-apple-btn-repeat").classList.toggle("active", isRepeat);
+        }
+
+        document.getElementById("btn-play-all").addEventListener("click", () => {
+            if (filteredSongs.length === 0) return;
+            if (currentSong && !audio.paused) {
+                togglePlayPause();
+            } else if (currentSong && audio.paused && audio.src) {
+                togglePlayPause();
+            } else {
+                setShuffleState(false);
+                playSongAtIndex(0, 1);
+            }
+        });
+
+        document.getElementById("btn-shuffle-all").addEventListener("click", () => {
+            if (filteredSongs.length === 0) return;
+            setShuffleState(true);
+            const randIdx = Math.floor(Math.random() * filteredSongs.length);
+            playSongAtIndex(randIdx, 1);
+        });
+
+        document.getElementById("bp-btn-shuffle").addEventListener("click", () => setShuffleState(!isShuffle));
+        document.getElementById("orfeo-apple-btn-shuffle").addEventListener("click", () => setShuffleState(!isShuffle));
+        document.getElementById("bp-btn-repeat").addEventListener("click", () => setRepeatState(!isRepeat));
+        document.getElementById("orfeo-apple-btn-repeat").addEventListener("click", () => setRepeatState(!isRepeat));
+
+        document.getElementById("bp-seek").addEventListener("input", (e) => {
+            const dur = getCurrentSongDuration();
+            if (dur > 0) setPlaybackTime((parseFloat(e.target.value) / 100) * dur);
+        });
+
+        document.getElementById("orfeo-apple-seek").addEventListener("input", (e) => {
+            const dur = getCurrentSongDuration();
+            if (dur > 0) setPlaybackTime((parseFloat(e.target.value) / 100) * dur);
+        });
+
+        document.getElementById("bp-volume").addEventListener("input", (e) => {
+            audio.volume = parseFloat(e.target.value);
+            document.getElementById("orfeo-apple-volume").value = audio.volume;
+        });
+
+        document.getElementById("orfeo-apple-volume").addEventListener("input", (e) => {
+            audio.volume = parseFloat(e.target.value);
+            document.getElementById("bp-volume").value = audio.volume;
+        });
+
+        // 7. Letras Sincronizadas (.LRC)
+        function parseLrc(lrcText) {
+            const lines = lrcText.split(/\r?\n/);
+            const parsed = [];
+            let globalOffsetSec = 0;
+
+            for (const line of lines) {
+                const offMatch = line.match(/\[offset:\s*([+-]?\d+)\]/i);
+                if (offMatch) {
+                    globalOffsetSec = parseInt(offMatch[1], 10) / 1000;
+                    break;
+                }
+            }
+
+            const timeRegex = /\[(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?\]/g;
+            lines.forEach(line => {
+                if (/^\[(ti|ar|al|by|offset|length):/i.test(line.trim())) return;
+                const matches = [...line.matchAll(timeRegex)];
+                const text = line.replace(timeRegex, "").trim();
+                if (matches.length > 0 && text) {
+                    matches.forEach(m => {
+                        let ms = 0;
+                        if (m[3]) {
+                            ms = parseInt(m[3].padEnd(3, "0").slice(0, 3), 10);
+                        }
+                        const sec = parseInt(m[1], 10) * 60 + parseInt(m[2], 10) + ms / 1000 + globalOffsetSec;
+                        parsed.push({
+                            time: Math.max(0, sec),
+                            text
+                        });
+                    });
+                }
+            });
+            parsed.sort((a, b) => a.time - b.time);
+            return parsed;
+        }
+
+        async function fetchLyricsForTrack(title, artist, durationSec) {
+            const cleanTitle = (title || "").replace(/\s*\([^)]*\)/g, "").replace(/\s*\[[^\]]*\]/g, "").trim();
+            const cleanArtist = (artist || "").split(/[,/&;]/)[0].trim();
+            const dur = Math.round(durationSec || 0);
+            const cacheKey = `orfeo_lrc_${cleanArtist.toLowerCase()}_${cleanTitle.toLowerCase()}_${dur}`;
+
+            try {
+                const cached = localStorage.getItem(cacheKey);
+                if (cached) {
+                    const data = JSON.parse(cached);
+                    currentLyrics = data.lines;
+                    isSyncedLyrics = data.synced;
+                    activeLyricIndex = -1;
+                    renderRightPane();
+                    return;
+                }
+            } catch (e) {}
+
+            currentLyrics = [
+                { time: 0, text: title },
+                { time: 2, text: `Interpretada por ${artist}` }
+            ];
+            isSyncedLyrics = false;
+            renderRightPane();
+
+            let match = null;
+
+            // 1. Coincidencia exacta por duración en LRCLIB (/api/get)
+            if (dur > 20) {
+                try {
+                    const getUrl = `https://lrclib.net/api/get?artist_name=${encodeURIComponent(cleanArtist)}&track_name=${encodeURIComponent(cleanTitle)}&duration=${dur}`;
+                    const res = await fetch(getUrl);
+                    if (res.ok) {
+                        const data = await res.json();
+                        if (data && data.syncedLyrics) {
+                            match = data;
+                        }
+                    }
+                } catch (e) {}
+            }
+
+            // 2. Búsqueda y filtrado por cercanía a la duración real (±6s)
+            if (!match) {
+                try {
+                    const q = encodeURIComponent(`${cleanArtist} ${cleanTitle}`.trim());
+                    const res = await fetch(`https://lrclib.net/api/search?q=${q}`);
+                    if (res.ok) {
+                        const results = await res.json();
+                        if (Array.isArray(results) && results.length > 0) {
+                            const syncedList = results.filter(r => r.syncedLyrics);
+                            if (syncedList.length > 0 && dur > 20) {
+                                syncedList.sort((a, b) => Math.abs((a.duration || 0) - dur) - Math.abs((b.duration || 0) - dur));
+                                const best = syncedList[0];
+                                if (Math.abs((best.duration || 0) - dur) <= 6) {
+                                    match = best;
+                                }
+                            }
+                            if (!match) {
+                                match = syncedList[0] || results.find(r => r.plainLyrics);
+                            }
+                        }
+                    }
+                } catch (e) {}
+            }
+
+            if (match) {
+                if (match.syncedLyrics) {
+                    const parsed = parseLrc(match.syncedLyrics);
+                    if (parsed.length > 0) {
+                        currentLyrics = parsed;
+                        isSyncedLyrics = true;
+                        activeLyricIndex = -1;
+                        localStorage.setItem(cacheKey, JSON.stringify({ synced: true, lines: parsed }));
+                        renderRightPane();
+                        return;
+                    }
+                } else if (match.plainLyrics) {
+                    const plain = match.plainLyrics.split(/\r?\n/).map(l => l.trim()).filter(Boolean).map((text, idx) => ({ time: idx * 4, text }));
+                    if (plain.length > 0) {
+                        currentLyrics = plain;
+                        isSyncedLyrics = false;
+                        activeLyricIndex = -1;
+                        localStorage.setItem(cacheKey, JSON.stringify({ synced: false, lines: plain }));
+                        renderRightPane();
+                        return;
+                    }
+                }
+            }
+
+            currentLyrics = [
+                { time: 0, text: title },
+                { time: 5, text: artist || "Orfeo · Sistema Acústico" },
+                { time: 10, text: "Pista instrumental o sin letra sincronizada disponible" },
+                { time: 15, text: "Usa el botón inferior derecho para explorar la lista de canciones" }
+            ];
+            isSyncedLyrics = false;
+            renderRightPane();
+        }
+
+        function renderRightPane() {
+            const container = document.getElementById("orfeo-apple-right-scroll");
+            if (rightPaneMode === "queue") {
+                const currentId = currentSong ? currentSong.id : null;
+                container.innerHTML = `<div style="font-size:1.15rem;font-weight:700;margin-bottom:16px;color:#fff;">Selección Rápida (${filteredSongs.length} pistas)</div>` +
+                    filteredSongs.slice(0, 300).map((s, idx) => {
+                        const isCur = currentId && currentId === s.id;
+                        return `
+                            <div class="orfeo-apple-queue-item ${isCur ? "active" : ""}" data-idx="${idx}">
+                                <div>
+                                    <div style="font-weight:600;font-size:1.0rem;color:#fff;">${escapeHtml(s.title)}</div>
+                                    <div style="font-size:0.85rem;color:rgba(255,255,255,0.62);">${escapeHtml(s.artist)}</div>
+                                </div>
+                                <span style="font-weight:700;font-size:0.82rem;color:${isCur ? "#38bdf8" : "#fff"};">${isCur ? "Sonando" : "Reproducir"}</span>
+                            </div>
+                        `;
+                    }).join("");
+
+                container.querySelectorAll(".orfeo-apple-queue-item").forEach(item => {
+                    item.addEventListener("click", () => {
+                        const targetIdx = parseInt(item.dataset.idx, 10);
+                        playSongAtIndex(targetIdx, (currentSongIndex >= 0 && targetIdx < currentSongIndex) ? -1 : 1);
+                        rightPaneMode = "lyrics";
+                        renderRightPane();
+                    });
+                });
+                return;
+            }
+
+            let introHtml = "";
+            if (isSyncedLyrics && currentLyrics.length > 0 && currentLyrics[0].time > 4) {
+                introHtml = `<div class="orfeo-lyric-intro" style="font-size:1.05rem;font-weight:600;color:rgba(255,255,255,0.45);margin-bottom:24px;transition:opacity 0.3s ease;">♪ Intro instrumental ♪</div>`;
+            }
+
+            container.innerHTML = introHtml + currentLyrics
+                .map((line, idx) => `<div class="orfeo-lyric-line ${idx === activeLyricIndex ? "active" : ""}" data-idx="${idx}" data-time="${line.time}">${escapeHtml(line.text)}</div>`)
+                .join("");
+
+            container.querySelectorAll(".orfeo-lyric-line").forEach(el => {
+                el.addEventListener("click", () => {
+                    const t = parseFloat(el.dataset.time);
+                    if (!isNaN(t)) setPlaybackTime(t);
+                });
+            });
+            activeLyricIndex = -1;
+            syncPlaybackProgress();
+        }
+
+        function toggleImmersive(force) {
+            const modal = document.getElementById("orfeo-apple-player");
+            const open = typeof force === "boolean" ? force : !modal.classList.contains("open");
+            modal.classList.toggle("open", open);
+            document.body.classList.toggle("orfeo-immersive-open", open);
+            if (open) {
+                const song = currentSong;
+                if (song) {
+                    if (colorCache.has(song.id)) {
+                        const cached = colorCache.get(song.id);
+                        targetOrbs = cached;
+                        for (let i = 0; i < 4; i++) {
+                            currentOrbs[i] = [...cached[i]];
+                        }
+                        drawFluidCanvasFrame();
+                    } else {
+                        fetch(`${LOCAL_API}/local/colors/${song.id}`)
+                            .then(r => r.json())
+                            .then(data => {
+                                if (data && data.colors && data.colors.length === 4) {
+                                    colorCache.set(song.id, data.colors);
+                                    targetOrbs = data.colors;
+                                    for (let i = 0; i < 4; i++) {
+                                        currentOrbs[i] = [...data.colors[i]];
+                                    }
+                                    drawFluidCanvasFrame();
+                                }
+                            })
+                            .catch(() => {});
+                    }
+                }
+                drawFluidCanvasFrame();
+                renderRightPane();
+                syncPlaybackProgress();
+            }
+        }
+
+        document.getElementById("btn-open-immersive").addEventListener("click", () => toggleImmersive(true));
+        document.getElementById("nav-immersive").addEventListener("click", () => toggleImmersive(true));
+        document.getElementById("bp-cover").addEventListener("click", () => toggleImmersive(true));
+
+        const appleCloseBtn = document.getElementById("orfeo-apple-close-btn");
+        if (appleCloseBtn) {
+            appleCloseBtn.addEventListener("click", (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                toggleImmersive(false);
+            });
+            appleCloseBtn.addEventListener("pointerdown", (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                toggleImmersive(false);
+            });
+        }
+
+        const appleBgOverlay = document.querySelector(".orfeo-apple-bg-overlay");
+        if (appleBgOverlay) {
+            appleBgOverlay.style.cursor = "pointer";
+            appleBgOverlay.addEventListener("click", (e) => {
+                if (e.target === appleBgOverlay) {
+                    toggleImmersive(false);
+                }
+            });
+        }
+        document.getElementById("orfeo-apple-mode-toggle").addEventListener("click", () => {
+            rightPaneMode = rightPaneMode === "lyrics" ? "queue" : "lyrics";
+            renderRightPane();
+        });
+
+        // 8. Menú Lateral
+        document.getElementById("btn-toggle-sidebar").addEventListener("click", () => {
+            document.getElementById("orfeo-sidebar").classList.toggle("collapsed");
+        });
+
+        function setNavActive(navId, mode) {
+            viewMode = mode;
+            document.querySelectorAll(".orfeo-nav-item").forEach(n => n.classList.remove("active"));
+            document.getElementById(navId).classList.add("active");
+            filterSongs(document.getElementById("orfeo-search-input").value);
+        }
+
+        document.getElementById("btn-home-brand").addEventListener("click", () => {
+            toggleImmersive(false);
+            document.getElementById("orfeo-search-input").value = "";
+            setNavActive("nav-all-songs", "all");
+        });
+
+        document.getElementById("nav-all-songs").addEventListener("click", () => {
+            document.getElementById("orfeo-search-input").value = "";
+            setNavActive("nav-all-songs", "all");
+        });
+
+        document.getElementById("nav-local-songs").addEventListener("click", () => {
+            setNavActive("nav-local-songs", "local");
+        });
+
+        document.getElementById("nav-favorites").addEventListener("click", () => {
+            setNavActive("nav-favorites", "favorites");
+        });
+
+        document.getElementById("nav-artists").addEventListener("click", () => {
+            setNavActive("nav-artists", "all");
+            filteredSongs.sort((a, b) => (a.artist || "").localeCompare(b.artist || ""));
+            renderSongsTable();
+        });
+
+        document.getElementById("orfeo-apple-fav-btn").addEventListener("click", (e) => {
+            if (!currentSong) return;
+            if (favorites.has(currentSong.id)) favorites.delete(currentSong.id);
+            else favorites.add(currentSong.id);
+            localStorage.setItem("orfeo_favorites", JSON.stringify([...favorites]));
+            e.currentTarget.classList.toggle("active", favorites.has(currentSong.id));
+        });
+
+        async function toggleNestCast() {
+            if (!currentSong && !isCasting) {
+                alert("Reproduce primero una pista en Orfeo para enviarla al Google Nest Mini.");
+                return;
+            }
+            const castBtn = document.getElementById("btn-nest-cast");
+            const castLbl = document.getElementById("nest-cast-label");
+            if (isCasting) {
+                castLbl.textContent = "Pausando...";
+                await fetch(`${NAVIDROME_BASE}/api/cast/control`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ action: "pause" })
+                }).catch(() => {});
+                isCasting = false;
+                castBtn.classList.remove("active");
+                castLbl.textContent = "Nest Mini";
+            } else {
+                castLbl.textContent = "Conectando...";
+                await fetch(`${NAVIDROME_BASE}/api/cast/play`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ title: currentSong.title, artist: currentSong.artist })
+                }).catch(() => {});
+                isCasting = true;
+                castBtn.classList.add("active");
+                castLbl.textContent = "Nest Mini · ON";
+            }
+        }
+
+        document.getElementById("btn-nest-cast").addEventListener("click", toggleNestCast);
+        document.getElementById("orfeo-apple-cast-btn").addEventListener("click", toggleNestCast);
+
+        document.addEventListener("keydown", (e) => {
+            const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : "";
+            if (tag === "input" || tag === "textarea") return;
+            if (e.key === "Escape" || (e.key === "Backspace" && tag !== "input" && tag !== "textarea")) toggleImmersive(false);
+            else if (e.key === "[" || e.key === "{") adjustLyricOffset(-0.25);
+            else if (e.key === "]" || e.key === "}") adjustLyricOffset(+0.25);
+            else if (e.key === "\\") adjustLyricOffset(0, true);
+            else if (e.code === "Space") { e.preventDefault(); togglePlayPause(); }
+            else if (e.key === "ArrowRight") {
+                const dur = getCurrentSongDuration();
+                if (dur > 0) setPlaybackTime(Math.min(dur, getEffectiveCurrentTime() + 5));
+            }
+            else if (e.key === "ArrowLeft") {
+                setPlaybackTime(Math.max(0, getEffectiveCurrentTime() - 5));
+            }
+        });
+
+        loadCatalog();
+    </script>
+</body>
+</html>

@@ -1,0 +1,27 @@
+name: Build Orfeo Windows (.exe)
+
+on:
+  push:
+    branches:
+      - windows-desktop
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build Orfeo.exe
+        run: cargo build --release
+
+      - name: Upload Orfeo.exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Orfeo-Windows
+          path: target/release/Orfeo.exe
+          retention-days: 7
