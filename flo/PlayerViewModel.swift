@@ -128,6 +128,7 @@ class PlayerViewModel: ObservableObject {
   }
 
   private var seekInFlight: Bool = false
+  private var upNextCount: Int = 0
   private var sleepTimerEndDate: Date?
   private(set) var sleepTimerEndOfTrack: Bool = false
   private var sleepCountdownTimer: Timer?
@@ -564,6 +565,10 @@ class PlayerViewModel: ObservableObject {
       return
     }
 
+    if upNextCount > 0 {
+      upNextCount -= 1
+    }
+
     // Crossfade: the outgoing item ended while the incoming player is already
     // audible — promote it instead of starting a new transition.
     if isCrossfading {
@@ -655,6 +660,7 @@ class PlayerViewModel: ObservableObject {
   }
 
   func addToQueue(idx: Int, item: [QueueEntity], playAudio: Bool = true) {
+    self.upNextCount = 0
     if self.isShuffling && playAudio && item.count > 1 && item.indices.contains(idx) {
       let current = item[idx]
       var others = item
@@ -886,6 +892,10 @@ class PlayerViewModel: ObservableObject {
       pause()
       OrfeoToastCenter.shared.show("Temporizador: pista finalizada", icon: "moon.zzz.fill")
       return
+    }
+
+    if upNextCount > 0 {
+      upNextCount -= 1
     }
 
     progress = 0.0
@@ -1780,6 +1790,7 @@ class PlayerViewModel: ObservableObject {
   }
 
   func shuffleCurrentQueue() {
+    self.upNextCount = 0
     let currentSongId = queue.indices.contains(activeQueueIdx) ? queue[activeQueueIdx].id : nil
     self.isShuffling.toggle()
     UserDefaultsManager.isShuffling = self.isShuffling
@@ -1821,6 +1832,12 @@ class PlayerViewModel: ObservableObject {
     if let queued = queuedNextItem, queuedNextIdx == idx {
       advanceToTrack(at: idx)
       return
+    }
+
+    if idx > activeQueueIdx && idx <= activeQueueIdx + upNextCount {
+      upNextCount = max(0, upNextCount - (idx - activeQueueIdx))
+    } else {
+      upNextCount = 0
     }
 
     self.activeQueueIdx = idx
@@ -1878,15 +1895,18 @@ class PlayerViewModel: ObservableObject {
       for idx in objects.indices { objects[idx]["position"] = idx }
       queue = PlaybackService.shared.replaceQueue(objects: objects)
       activeQueueIdx = 0
+      upNextCount = (position == .next) ? max(0, objects.count - 1) : 0
       setNowPlaying()
       UserDefaultsManager.queueActiveIdx = activeQueueIdx
       return
     }
 
+    let clampedUpNext = min(upNextCount, max(0, queue.count - 1 - activeQueueIdx))
     let insertIdx: Int
     switch position {
     case .next:
-      insertIdx = min(activeQueueIdx + 1, queue.count)
+      insertIdx = min(activeQueueIdx + 1 + clampedUpNext, queue.count)
+      upNextCount = clampedUpNext + songs.count
     case .end:
       insertIdx = queue.count
     case .afterContext:
@@ -1895,7 +1915,7 @@ class PlayerViewModel: ObservableObject {
       while idx + 1 < queue.count, (queue[idx + 1].contextName ?? "") == current {
         idx += 1
       }
-      insertIdx = idx + 1
+      insertIdx = max(idx + 1, min(activeQueueIdx + 1 + clampedUpNext, queue.count))
     }
 
     // Insertions always land after the now-playing index, so it is unchanged.
@@ -2085,6 +2105,10 @@ class PlayerViewModel: ObservableObject {
     let activeObject: QueueEntity? =
       activeRemoved ? nil : (queue.indices.contains(activeQueueIdx) ? queue[activeQueueIdx] : nil)
 
+    let removedInUpNext = sorted.filter {
+      $0 > activeQueueIdx && $0 <= activeQueueIdx + upNextCount
+    }.count
+
     var arr = queue
     for idx in sorted.reversed() {
       arr.remove(at: idx)
@@ -2095,9 +2119,11 @@ class PlayerViewModel: ObservableObject {
       let newIdx = queue.firstIndex(where: { $0 === activeObject })
     {
       activeQueueIdx = newIdx
+      upNextCount = max(0, upNextCount - removedInUpNext)
       persistQueueOrdering()
     } else {
       activeQueueIdx = min(sorted.first ?? 0, queue.count - 1)
+      upNextCount = 0
       persistQueueOrdering()
       setNowPlaying()
     }
@@ -2116,6 +2142,7 @@ class PlayerViewModel: ObservableObject {
 
   func prevSong() {
     // TODO: handle experience saat album abis -> balik ke index 0 -> prevSong() -> expect nya i guess ke index .count?
+    self.upNextCount = 0
     if self.activeQueueIdx != 0 {
       if self.playbackMode != PlaybackMode.repeatOnce {
         self.activeQueueIdx = self.activeQueueIdx - 1
@@ -2174,6 +2201,11 @@ class PlayerViewModel: ObservableObject {
       player?.advanceToNextItem()
       UserDefaultsManager.queueActiveIdx = idx
     } else {
+      if idx > activeQueueIdx && upNextCount > 0 {
+        upNextCount = max(0, upNextCount - (idx - activeQueueIdx))
+      } else {
+        upNextCount = 0
+      }
       activeQueueIdx = idx
       setNowPlaying()
     }
@@ -2196,6 +2228,7 @@ class PlayerViewModel: ObservableObject {
   }
 
   func destroyPlayerAndQueue() {
+    self.upNextCount = 0
     self.cancelSleepTimer(silent: true)
     self.cancelCrossfade()
     self.removePlayerItemObservers()

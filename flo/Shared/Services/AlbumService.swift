@@ -1043,11 +1043,14 @@ extension AlbumService {
     }
 
     let body: [String: Any] = ["id": songId, "confirm": true]
+    let ndToken = AuthService.shared.getCreds(key: "NDToken")
+    let headers: HTTPHeaders = ndToken.isEmpty ? [] : [API.NDAuthHeader: "Bearer \(ndToken)"]
     APIManager.shared.session.request(
       url,
       method: .post,
       parameters: body,
-      encoding: JSONEncoding.default
+      encoding: JSONEncoding.default,
+      headers: headers
     )
     .validate(statusCode: 200..<300)
     .response { response in
