@@ -103,6 +103,7 @@ struct PreferencesView: View {
 
   @EnvironmentObject var floooViewModel: FloooViewModel
   @EnvironmentObject var inAppPurchaseManager: InAppPurchaseManager
+  private let playerViewModel = PlayerViewModel.shared
 
   let themeColors = ["Blue", "Green", "Red", "Ohio"]
   let presetExperimentalLRCLIBServer: [(label: String, url: String)] = [

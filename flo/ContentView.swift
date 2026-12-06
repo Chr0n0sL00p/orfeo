@@ -39,9 +39,10 @@ private final class DetailWidthDebouncer: ObservableObject {
     }
     task?.cancel()
     task = Task { @MainActor [weak self] in
-      try? await Task.sleep(nanoseconds: quietNanoseconds)
+      guard let self else { return }
+      try? await Task.sleep(nanoseconds: self.quietNanoseconds)
       guard !Task.isCancelled else { return }
-      self?.committed = width
+      self.committed = width
     }
   }
 }
@@ -1462,7 +1463,7 @@ struct LibrarySearchTabView: View {
         OrfeoToastCenter.shared.show("Siguiente: \(song.title)", icon: "text.badge.plus")
       },
       onSecondary: !isLoggedIn ? nil : {
-        AlbumService.shared.starSong(songId: song.id) { _ in }
+        AlbumService.shared.starSong(id: song.id) { _ in }
         OrfeoHaptics.success()
         OrfeoToastCenter.shared.show("Favorita: \(song.title)", icon: "heart.fill")
       }

@@ -70,8 +70,8 @@ private struct PlayerScrubberSection: View {
       } else {
         PlayerCustomSlider(
           isMediaLoading: viewModel.isMediaLoading,
-          isSeeking: $viewModel.progressTracker.isSeeking,
-          value: $viewModel.progressTracker.progress,
+          isSeeking: $tracker.isSeeking,
+          value: $tracker.progress,
           accentColor: accent,
           onSeekingProgressChanged: { p in
             scrubbingProgress = p

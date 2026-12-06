@@ -217,7 +217,7 @@ struct SongsView: View {
         OrfeoToastCenter.shared.show("Siguiente: \(song.title)", icon: "text.badge.plus")
       },
       onSecondary: {
-        AlbumService.shared.starSong(songId: song.id) { _ in }
+        AlbumService.shared.starSong(id: song.id) { _ in }
         OrfeoHaptics.success()
         OrfeoToastCenter.shared.show("Favorita: \(song.title)", icon: "heart.fill")
       },

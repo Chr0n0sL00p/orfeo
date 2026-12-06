@@ -68,8 +68,8 @@ private struct LyricsTransportScrubber: View {
     VStack(spacing: 4) {
       PlayerCustomSlider(
         isMediaLoading: viewModel.isMediaLoading,
-        isSeeking: $viewModel.progressTracker.isSeeking,
-        value: $viewModel.progressTracker.progress,
+        isSeeking: $tracker.isSeeking,
+        value: $tracker.progress,
         accentColor: accent,
         range: 0...1
       ) { newValue in
