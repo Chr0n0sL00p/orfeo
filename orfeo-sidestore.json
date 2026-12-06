@@ -13,12 +13,12 @@
       "category": "music",
       "versions": [
         {
-          "version": "2.6.26",
-          "buildVersion": "26",
-          "date": "2026-12-05T16:39:03Z",
-          "localizedDescription": "Build automatico #26",
+          "version": "2.6.28",
+          "buildVersion": "28",
+          "date": "2026-12-06T06:44:19Z",
+          "localizedDescription": "Build automatico #28",
           "downloadURL": "https://github.com/Chr0n0sL00p/orfeo/releases/download/latest/Orfeo.ipa",
-          "size": 20038167,
+          "size": 20275639,
           "minOSVersion": "16.0"
         }
       ]
