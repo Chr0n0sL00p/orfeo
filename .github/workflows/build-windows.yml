@@ -1,0 +1,27 @@
+name: Build Aegis Pro Windows (.exe)
+
+on:
+  push:
+    branches:
+      - aegis-windows
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build AegisPro.exe
+        run: cargo build --release
+
+      - name: Upload AegisPro.exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AegisPro-Windows
+          path: target/release/AegisPro.exe
+          retention-days: 7
