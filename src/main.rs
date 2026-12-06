@@ -532,7 +532,7 @@ fn spawn_mpv_progress_tracker(st: Arc<ClientState>, history_id: String, gen_id: 
         };
 
         if eof_hit && is_series {
-            let _ = trigger_next_episode_internal(&st, NextEpisodeReq::default(), true).await;
+            let _ = trigger_episode_step_internal(&st, NextEpisodeReq::default(), true, true).await;
             return;
         }
 
@@ -769,12 +769,6 @@ async fn start_or_load_mpv(
         .ok()
         .and_then(|p| p.parent().map(|d| d.to_path_buf()))
         .unwrap_or_else(|| PathBuf::from("."));
-    let input_conf_path = std::env::temp_dir().join("aegis_pro_input.conf");
-    let _ = fs::write(
-        &input_conf_path,
-        "SHIFT+n run \"curl\" \"-s\" \"-X\" \"POST\" \"http://127.0.0.1:4610/local/next_episode\"\n",
-    );
-
     let mut args = vec![
         "--hwdec=auto-safe".to_string(),
         "--cache=yes".to_string(),
@@ -783,7 +777,8 @@ async fn start_or_load_mpv(
         "--force-window=immediate".to_string(),
         "--keep-open=no".to_string(),
         "--no-terminal".to_string(),
-        format!("--input-conf={}", input_conf_path.display()),
+        "--fs=no".to_string(),
+        "--window-maximized=yes".to_string(),
         format!("--input-ipc-server={}", MPV_SOCK),
         format!("--force-media-title={}", display_title),
         format!("--title=Aegis Pro — {}", display_title),
@@ -826,13 +821,14 @@ async fn start_or_load_mpv(
     }
 }
 
-async fn resolve_next_episode_req(
+async fn resolve_episode_step_req(
     st: &Arc<ClientState>,
     series_id: &str,
     cur_season: u32,
     cur_episode: u32,
     base_title: &str,
     poster: &str,
+    step_next: bool,
 ) -> Result<WatchReq, String> {
     let url = format!("https://v3-cinemeta.strem.io/meta/series/{}.json", series_id);
     if let Ok(resp) = st.http.get(&url).timeout(std::time::Duration::from_secs(8)).send().await {
@@ -851,10 +847,15 @@ async fn resolve_next_episode_req(
                     })
                     .collect();
                 eps.sort_by_key(|x| (x.0, x.1));
-                if let Some((ns, ne, _)) = eps
-                    .into_iter()
-                    .find(|(s, e, _)| (*s > cur_season) || (*s == cur_season && *e > cur_episode))
-                {
+                let found = if step_next {
+                    eps.into_iter()
+                        .find(|(s, e, _)| (*s > cur_season) || (*s == cur_season && *e > cur_episode))
+                } else {
+                    eps.into_iter()
+                        .rev()
+                        .find(|(s, e, _)| (*s < cur_season) || (*s == cur_season && *e < cur_episode))
+                };
+                if let Some((ns, ne, _)) = found {
                     let target_id = format!("{}:{}:{}", series_id, ns, ne);
                     return Ok(WatchReq {
                         id: series_id.to_string(),
@@ -867,33 +868,54 @@ async fn resolve_next_episode_req(
                         resume_sec: Some(0.0),
                     });
                 }
-                return Err("Ya llegaste al último episodio disponible de esta serie.".to_string());
+                return Err(if step_next {
+                    "Ya llegaste al último episodio disponible de esta serie.".to_string()
+                } else {
+                    "Ya estás en el primer episodio de esta serie.".to_string()
+                });
             }
         }
     }
 
-    let ne = cur_episode + 1;
-    Ok(WatchReq {
-        id: series_id.to_string(),
-        kind: "series".to_string(),
-        title: base_title.to_string(),
-        poster: Some(poster.to_string()),
-        target_id: format!("{}:{}:{}", series_id, cur_season, ne),
-        season: Some(cur_season),
-        episode: Some(ne),
-        resume_sec: Some(0.0),
-    })
+    if step_next {
+        let ne = cur_episode + 1;
+        Ok(WatchReq {
+            id: series_id.to_string(),
+            kind: "series".to_string(),
+            title: base_title.to_string(),
+            poster: Some(poster.to_string()),
+            target_id: format!("{}:{}:{}", series_id, cur_season, ne),
+            season: Some(cur_season),
+            episode: Some(ne),
+            resume_sec: Some(0.0),
+        })
+    } else if cur_episode > 1 {
+        let pe = cur_episode - 1;
+        Ok(WatchReq {
+            id: series_id.to_string(),
+            kind: "series".to_string(),
+            title: base_title.to_string(),
+            poster: Some(poster.to_string()),
+            target_id: format!("{}:{}:{}", series_id, cur_season, pe),
+            season: Some(cur_season),
+            episode: Some(pe),
+            resume_sec: Some(0.0),
+        })
+    } else {
+        Err("Ya estás en el primer episodio.".to_string())
+    }
 }
 
-async fn trigger_next_episode_internal(
+async fn trigger_episode_step_internal(
     st: &Arc<ClientState>,
     req: NextEpisodeReq,
     reuse_mpv: bool,
+    step_next: bool,
 ) -> Result<Value, (StatusCode, String)> {
     {
         let mut guard = st.next_in_flight.lock().await;
         if *guard {
-            return Err((StatusCode::CONFLICT, "Ya se está cargando el siguiente episodio.".to_string()));
+            return Err((StatusCode::CONFLICT, "Ya se está cargando otro episodio.".to_string()));
         }
         *guard = true;
     }
@@ -924,7 +946,7 @@ async fn trigger_next_episode_internal(
         return Err((StatusCode::BAD_REQUEST, "No hay ninguna serie activa.".to_string()));
     };
 
-    let next_req = match resolve_next_episode_req(st, &series_id, cur_s, cur_e, &base_title, &poster).await {
+    let next_req = match resolve_episode_step_req(st, &series_id, cur_s, cur_e, &base_title, &poster, step_next).await {
         Ok(r) => r,
         Err(msg) => {
             *st.next_in_flight.lock().await = false;
@@ -978,7 +1000,24 @@ async fn handle_next_episode(
         let np = st.now_playing.lock().await;
         np.as_ref().map(|c| c.running).unwrap_or(false)
     };
-    match trigger_next_episode_internal(&st, req, reuse).await {
+    match trigger_episode_step_internal(&st, req, reuse, true).await {
+        Ok(v) => Json(v).into_response(),
+        Err((code, msg)) => (code, Json(json!({"ok": false, "error": msg}))).into_response(),
+    }
+}
+
+async fn handle_prev_episode(
+    State(st): State<Arc<ClientState>>,
+    Json(req): Json<NextEpisodeReq>,
+) -> Response {
+    if let Err(err) = verify_account_live(&st).await {
+        return err.into_response();
+    }
+    let reuse = {
+        let np = st.now_playing.lock().await;
+        np.as_ref().map(|c| c.running).unwrap_or(false)
+    };
+    match trigger_episode_step_internal(&st, req, reuse, false).await {
         Ok(v) => Json(v).into_response(),
         Err((code, msg)) => (code, Json(json!({"ok": false, "error": msg}))).into_response(),
     }
@@ -1033,6 +1072,7 @@ async fn main() {
         .route("/local/watch", post(handle_local_watch))
         .route("/local/now_playing", get(handle_now_playing))
         .route("/local/next_episode", post(handle_next_episode))
+        .route("/local/prev_episode", post(handle_prev_episode))
         .route("/local/stop_mpv", post(handle_stop_mpv))
         .with_state(state);
 
@@ -1145,7 +1185,7 @@ async fn launch_aegis_window() {
                     Command::new(edge)
                         .arg("--app=http://127.0.0.1:4610/")
                         .arg(format!("--user-data-dir={}", profile_dir_clone.display()))
-                        .arg("--window-size=1360,880")
+                        .arg("--start-maximized")
                         .arg("--no-first-run")
                         .status()
                 })
