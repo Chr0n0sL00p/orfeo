@@ -832,13 +832,18 @@ extension AlbumViewModel {
   }
 
   func deleteSongFromServer(_ song: Song) {
-    AlbumService.shared.deleteSongFromServer(songId: song.id) { [weak self] ok in
-      if ok {
-        DispatchQueue.main.async {
+    let targetId = song.mediaFileId.isEmpty ? song.id : song.mediaFileId
+    AlbumService.shared.deleteSongFromServer(songId: targetId) { [weak self] ok in
+      DispatchQueue.main.async {
+        if ok {
           self?.songs.removeAll { $0.id == song.id }
           self?.starredSongs.removeAll { $0.id == song.id }
           self?.album.songs.removeAll { $0.id == song.id }
           self?.playlist.songs.removeAll { $0.id == song.id }
+          OrfeoHaptics.success()
+          OrfeoToastCenter.shared.show("Eliminada del servidor", icon: "trash")
+        } else {
+          OrfeoToastCenter.shared.show("No se pudo eliminar del servidor", icon: "exclamationmark.triangle")
         }
       }
     }

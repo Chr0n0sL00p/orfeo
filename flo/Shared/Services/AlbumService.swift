@@ -1032,7 +1032,8 @@ extension AlbumService {
       completion(false)
       return
     }
-    components.scheme = "http"
+    let currentScheme = (components.scheme ?? "https").lowercased()
+    components.scheme = (currentScheme == "https") ? "https" : "http"
     components.port = 4550
     components.path = "/api/delete"
     components.query = nil
