@@ -401,6 +401,17 @@ struct HomeView: View {
                 .font(.caption.weight(.medium))
                 .foregroundColor(.secondary)
             }
+            .contentShape(Rectangle())
+            .onTapGesture {
+              OrfeoHaptics.light()
+              NetworkMonitor.shared.probeServerReachability { reachable in
+                if reachable {
+                  OrfeoToastCenter.shared.show("Conectado a Odiseo", icon: "checkmark.circle.fill")
+                } else {
+                  OrfeoToastCenter.shared.show("Odiseo sin respuesta (verifica Tailscale)", icon: "wifi.slash")
+                }
+              }
+            }
           }
 
           Spacer()

@@ -19,8 +19,8 @@ final class NetworkMonitor: ObservableObject {
   private var probeGeneration = 0
 
   private var probeTimer: Timer?
-  private let probeTimeout: TimeInterval = 3
-  private let probeInterval: TimeInterval = 30
+  private let probeTimeout: TimeInterval = 8
+  private let probeInterval: TimeInterval = 25
 
   private init() {
     monitor.pathUpdateHandler = { [weak self] path in
@@ -30,9 +30,12 @@ final class NetworkMonitor: ObservableObject {
         let wasOnline = self.isOnline
         self.isOnline = path.status == .satisfied
 
-        if !wasOnline && self.isOnline {
+        if self.isOnline {
+          // Re-sondear ante cualquier cambio de ruta (ej. reconexión de Tailscale VPN o cambio Wi-Fi/5G)
           self.probeServerReachability()
-          NotificationCenter.default.post(name: .networkBecameOnline, object: nil)
+          if !wasOnline {
+            NotificationCenter.default.post(name: .networkBecameOnline, object: nil)
+          }
         } else if wasOnline && !self.isOnline {
           // Device went offline: an in-flight probe result is meaningless,
           // and nothing outside this app can reach the server either.

@@ -156,6 +156,8 @@ class PlayerViewModel: ObservableObject {
   private var totalDuration: Double = 0.0
   private var lastProgressPersistAt: Date?
   private var playerItemObservation: AnyCancellable?
+  private var systemVolumeObservation: NSKeyValueObservation?
+  private var nowPlayingArtworkGeneration: Int = 0
   private var interruptionObservation = Set<AnyCancellable>()
   private var routeChangeObservation = Set<AnyCancellable>()
   private var eqPresetObservation = Set<AnyCancellable>()
@@ -237,6 +239,7 @@ class PlayerViewModel: ObservableObject {
     self.observeRouteChangeNotifications()
     self.observeEqualizerPresetChanges()
     self.observeCrossfadeSettingChanges()
+    self.observeSystemOutputVolume()
     self.updateAudioRoute()
 
     let lastPlayData = PlaybackService.shared.getQueue()
@@ -270,6 +273,28 @@ class PlayerViewModel: ObservableObject {
     }
 
     self.setupRemoteCommandCenter()
+  }
+
+  private func observeSystemOutputVolume() {
+    let session = AVAudioSession.sharedInstance()
+    try? session.setActive(true)
+    applySystemVolumeMuteIfNeeded(session.outputVolume)
+    systemVolumeObservation = session.observe(\.outputVolume, options: [.new]) {
+      [weak self] _, change in
+      guard let self, let vol = change.newValue else { return }
+      DispatchQueue.main.async {
+        self.applySystemVolumeMuteIfNeeded(vol)
+      }
+    }
+  }
+
+  private func applySystemVolumeMuteIfNeeded(_ outputVolume: Float) {
+    // Algunos audífonos/parlantes Bluetooth (Absolute Volume) siguen sonando al 0% en iOS.
+    // Silenciamos el reproductor cuando el volumen del sistema llega a <= 1%.
+    let shouldMute = outputVolume <= 0.01
+    if self.player?.isMuted != shouldMute {
+      self.player?.isMuted = shouldMute
+    }
   }
 
   func observeInterruptionNotifications() {
@@ -1419,20 +1444,42 @@ class PlayerViewModel: ObservableObject {
   private func initNowPlayingInfo(
     title: String, artist: String, playbackDuration: Double
   ) {
-    DispatchQueue.global().async {
-      let artwork = self.makeNowPlayingArtwork()
+    self.nowPlayingArtworkGeneration += 1
+    let gen = self.nowPlayingArtworkGeneration
+    let isExplicit = ExplicitStatus(from: self.nowPlaying.explicitStatus).isExplicit
+    let albumCoverArt = self.getAlbumCoverArt()
+    let isRadio = self.isLiveRadio
+    let currentAsset = self.playerItem?.asset
+
+    // Actualizar metadatos inmediatamente y limpiar la portada anterior para que Dynamic Island
+    // nunca muestre la miniatura de la canción previa mientras carga la nueva.
+    var immediateInfo = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [String: Any]()
+    immediateInfo[MPMediaItemPropertyTitle] = title
+    immediateInfo[MPMediaItemPropertyArtist] = artist
+    immediateInfo[MPMediaItemPropertyPlaybackDuration] = playbackDuration
+    immediateInfo[MPMediaItemPropertyIsExplicit] = isExplicit
+    immediateInfo.removeValue(forKey: MPMediaItemPropertyArtwork)
+    MPNowPlayingInfoCenter.default().nowPlayingInfo = immediateInfo
+
+    DispatchQueue.global(qos: .userInitiated).async {
+      let artwork = self.makeNowPlayingArtwork(
+        albumCoverArt: albumCoverArt,
+        isRadio: isRadio,
+        asset: currentAsset
+      )
 
       DispatchQueue.main.async {
+        guard self.nowPlayingArtworkGeneration == gen else { return }
         var nowPlayingInfo = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [String: Any]()
-
         nowPlayingInfo[MPMediaItemPropertyTitle] = title
         nowPlayingInfo[MPMediaItemPropertyArtist] = artist
         nowPlayingInfo[MPMediaItemPropertyPlaybackDuration] = playbackDuration
-        nowPlayingInfo[MPMediaItemPropertyIsExplicit] =
-          ExplicitStatus(from: self.nowPlaying.explicitStatus).isExplicit
+        nowPlayingInfo[MPMediaItemPropertyIsExplicit] = isExplicit
 
         if let artwork = artwork {
           nowPlayingInfo[MPMediaItemPropertyArtwork] = artwork
+        } else {
+          nowPlayingInfo.removeValue(forKey: MPMediaItemPropertyArtwork)
         }
 
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo
@@ -1440,37 +1487,59 @@ class PlayerViewModel: ObservableObject {
     }
   }
 
-  private func makeNowPlayingArtwork() -> MPMediaItemArtwork? {
-    if isLiveRadio {
+  private func makeNowPlayingArtwork(
+    albumCoverArt: String,
+    isRadio: Bool,
+    asset: AVAsset?
+  ) -> MPMediaItemArtwork? {
+    if isRadio {
       if let image = UIImage(named: "placeholder") {
         return MPMediaItemArtwork(boundsSize: image.size) { _ in
           return image
         }
       }
-
       return nil
     }
 
-    let albumCoverArt = self.getAlbumCoverArt()
+    var resolvedImage: UIImage?
 
-    let image: UIImage?
-
+    // 1. Portada local en disco
     if albumCoverArt.hasPrefix("/") {
-      image = UIImage(contentsOfFile: albumCoverArt)
-    } else if let remoteURL = URL(string: albumCoverArt),
+      resolvedImage = UIImage(contentsOfFile: albumCoverArt)
+    }
+
+    // 2. Portada embebida dentro del archivo descargado (funciona 100% offline)
+    if resolvedImage == nil, let urlAsset = asset as? AVURLAsset, urlAsset.url.isFileURL {
+      let artworkItems = AVMetadataItem.metadataItems(
+        from: urlAsset.commonMetadata,
+        withKey: AVMetadataKey.commonKeyArtwork,
+        keySpace: AVMetadataKeySpace.common
+      )
+      if let data = artworkItems.first?.dataValue {
+        resolvedImage = UIImage(data: data)
+      }
+    }
+
+    // 3. Portada remota desde Navidrome
+    if resolvedImage == nil,
+      let remoteURL = URL(string: albumCoverArt),
+      remoteURL.scheme == "https" || remoteURL.scheme == "http",
       let data = try? Data(contentsOf: remoteURL)
     {
-      image = UIImage(data: data)
-    } else {
-      image = nil
+      resolvedImage = UIImage(data: data)
     }
 
-    guard let resolvedImage = image else {
+    // 4. Fallback limpio a placeholder (nunca dejar pegada la portada anterior)
+    if resolvedImage == nil {
+      resolvedImage = UIImage(named: "placeholder")
+    }
+
+    guard let finalImage = resolvedImage else {
       return nil
     }
 
-    return MPMediaItemArtwork(boundsSize: resolvedImage.size) { _ in
-      return resolvedImage
+    return MPMediaItemArtwork(boundsSize: finalImage.size) { _ in
+      return finalImage
     }
   }
 
