@@ -163,9 +163,11 @@ struct SongView: View {
         OrfeoToastCenter.shared.show("Siguiente: \(song.title)", icon: "text.badge.plus")
       },
       onSecondary: viewModel.isDownloaded ? nil : {
-        AlbumService.shared.starSong(id: song.id) { _ in }
-        OrfeoHaptics.success()
-        OrfeoToastCenter.shared.show("Favorita: \(song.title)", icon: "heart.fill")
+        OrfeoFavoriteHelper.toggleFavorite(
+          songId: song.id,
+          title: song.title,
+          currentlyStarred: song.starred
+        )
       }
     )
     .onTapGesture {

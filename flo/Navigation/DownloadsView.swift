@@ -40,6 +40,8 @@ struct DownloadsView: View {
     } else {
       return sorted.filter { album in
         album.name.localizedCaseInsensitiveContains(searchAlbum)
+          || album.artist.localizedCaseInsensitiveContains(searchAlbum)
+          || album.albumArtist.localizedCaseInsensitiveContains(searchAlbum)
       }
     }
   }
@@ -270,12 +272,34 @@ struct DownloadsView: View {
         #if targetEnvironment(macCatalyst)
           .catalystAwareSearch(text: $searchAlbum, prompt: "Buscar")
         #endif
+        .refreshable {
+          viewModel.fetchDownloadedAlbums()
+          DispatchQueue.global(qos: .userInitiated).async {
+            let c = StreamCacheManager.shared.getCachedSongs()
+            let d = AlbumService.shared.getAllDownloadedSongs()
+            DispatchQueue.main.async {
+              cachedSongs = c
+              downloadedSongs = d
+            }
+          }
+        }
         .onAppear {
-          cachedSongs = StreamCacheManager.shared.getCachedSongs()
-          downloadedSongs = AlbumService.shared.getAllDownloadedSongs()
+          DispatchQueue.global(qos: .userInitiated).async {
+            let c = StreamCacheManager.shared.getCachedSongs()
+            let d = AlbumService.shared.getAllDownloadedSongs()
+            DispatchQueue.main.async {
+              cachedSongs = c
+              downloadedSongs = d
+            }
+          }
         }
         .onChange(of: downloadViewModel.downloadItems.count) { _ in
-          downloadedSongs = AlbumService.shared.getAllDownloadedSongs()
+          DispatchQueue.global(qos: .userInitiated).async {
+            let d = AlbumService.shared.getAllDownloadedSongs()
+            DispatchQueue.main.async {
+              downloadedSongs = d
+            }
+          }
         }
         .sheet(isPresented: $showQueueSheet) {
           DownloadQueueView().environmentObject(downloadViewModel)

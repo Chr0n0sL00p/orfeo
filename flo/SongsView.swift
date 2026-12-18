@@ -55,7 +55,12 @@ struct SongsView: View {
   }
 
   private func refreshDownloadedIds() {
-    downloadedMediaIds = AlbumService.shared.getDownloadedMediaIdSet()
+    DispatchQueue.global(qos: .userInitiated).async {
+      let ids = AlbumService.shared.getDownloadedMediaIdSet()
+      DispatchQueue.main.async {
+        downloadedMediaIds = ids
+      }
+    }
   }
 
   private func playAll(shuffled: Bool) {
@@ -209,6 +214,7 @@ struct SongsView: View {
       RoundedRectangle(cornerRadius: 10, style: .continuous)
         .stroke(isCurrent ? accent.opacity(0.26) : Color.clear, lineWidth: 0.8)
     )
+    .opacity(!NetworkMonitor.shared.isServerReachable && !isDown ? 0.42 : 1.0)
     .padding(.horizontal, 6)
     .contentShape(Rectangle())
     .spotifySwipeActions(
@@ -217,9 +223,11 @@ struct SongsView: View {
         OrfeoToastCenter.shared.show("Siguiente: \(song.title)", icon: "text.badge.plus")
       },
       onSecondary: {
-        AlbumService.shared.starSong(id: song.id) { _ in }
-        OrfeoHaptics.success()
-        OrfeoToastCenter.shared.show("Favorita: \(song.title)", icon: "heart.fill")
+        OrfeoFavoriteHelper.toggleFavorite(
+          songId: song.id,
+          title: song.title,
+          currentlyStarred: song.starred
+        )
       },
       secondaryIcon: "heart.fill"
     )
@@ -308,8 +316,25 @@ struct SongsView: View {
       LazyVStack(spacing: 2) {
         headerActionsBar(accent: accent, surface: surface)
 
-        ForEach(Array(displayedSongs.enumerated()), id: \.element.id) { idx, song in
-          songRow(for: song, idx: idx, accent: accent, surface: surface)
+        if viewModel.isLoading && displayedSongs.isEmpty {
+          VStack(spacing: 4) {
+            ForEach(0..<8, id: \.self) { _ in
+              OrfeoSkeletonRow()
+            }
+          }
+          .padding(.horizontal, 14)
+        } else if displayedSongs.isEmpty {
+          OrfeoEmptyStateView(
+            icon: "music.note",
+            title: searchSong.isEmpty ? "Sin canciones" : "Sin resultados",
+            subtitle: searchSong.isEmpty
+              ? "Desliza hacia abajo para actualizar tu catálogo desde Odiseo."
+              : "No encontramos canciones para \"\(searchSong)\"."
+          )
+        } else {
+          ForEach(Array(displayedSongs.enumerated()), id: \.element.id) { idx, song in
+            songRow(for: song, idx: idx, accent: accent, surface: surface)
+          }
         }
       }
       .padding(.top, 4)

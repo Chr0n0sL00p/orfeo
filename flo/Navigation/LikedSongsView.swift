@@ -137,18 +137,40 @@ struct LikedSongsView: View {
           }
           .frame(maxWidth: .infinity, alignment: .leading)
         }
+        if filteredSongs.isEmpty {
+          OrfeoEmptyStateView(
+            icon: "heart",
+            title: searchText.isEmpty ? "Aún sin favoritas" : "Sin resultados",
+            subtitle: searchText.isEmpty
+              ? "Toca el corazón o desliza una canción a la izquierda para guardarla aquí."
+              : "No encontramos favoritas para \"\(searchText)\"."
+          )
+        }
       }
       .padding(.top, 10)
       .playerBottomPadding(active: 100, inactive: 12)
       .catalystAwareNavigationTitle("Tus me gusta")
       .catalystAwareSearch(text: $searchText, prompt: "Buscar favoritas")
     }
+    .refreshable {
+      viewModel.fetchStarredSongs()
+    }
     .onAppear {
-      downloadedIds = AlbumService.shared.getDownloadedMediaIdSet()
+      DispatchQueue.global(qos: .userInitiated).async {
+        let ids = AlbumService.shared.getDownloadedMediaIdSet()
+        DispatchQueue.main.async {
+          downloadedIds = ids
+        }
+      }
       viewModel.fetchStarredSongs()
     }
     .onChange(of: downloadViewModel.downloadItems.count) { _ in
-      downloadedIds = AlbumService.shared.getDownloadedMediaIdSet()
+      DispatchQueue.global(qos: .userInitiated).async {
+        let ids = AlbumService.shared.getDownloadedMediaIdSet()
+        DispatchQueue.main.async {
+          downloadedIds = ids
+        }
+      }
     }
   }
 }

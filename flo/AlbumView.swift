@@ -27,6 +27,8 @@ struct AlbumView: View {
 
   @State private var showDownloadSheet: Bool = false
   @State private var showDeleteAlbumAlert: Bool = false
+  @AppStorage(UserDefaultsKeys.orfeoAccentPreset) private var accentPreset = "gold"
+  @AppStorage(UserDefaultsKeys.orfeoBackgroundStyle) private var backgroundStyle = "obsidian"
 
   var isDownloadScreen: Bool = false
 
@@ -116,39 +118,66 @@ struct AlbumView: View {
               .fontWeight(.medium)
           }
 
-          HStack(spacing: 20) {
+          let accent = OrfeoTheme.accentColor(for: accentPreset)
+          let surface = OrfeoTheme.surfaceColor(for: backgroundStyle)
+
+          HStack(spacing: 12) {
             Button(action: {
+              OrfeoHaptics.light()
               playerViewModel.playItem(
                 item: viewModel.album,
                 isFromLocal: viewModel.isDownloaded)
             }) {
-              Text("Play")
-                .foregroundColor(.white)
-                .customFont(.headline)
-                .padding(.vertical, 10)
-                .padding(.horizontal, 30)
-                .background(Color("PlayerColor"))
-                .cornerRadius(5)
-            }.disabled(viewModel.album.songs.isEmpty)
+              HStack(spacing: 6) {
+                Image(systemName: "play.fill")
+                  .font(.system(size: 13, weight: .semibold))
+                Text("Reproducir")
+                  .font(.system(size: 14, weight: .semibold))
+              }
+              .frame(maxWidth: .infinity)
+              .padding(.vertical, 10)
+              .background(accent)
+              .foregroundColor(Color(red: 0.06, green: 0.05, blue: 0.04))
+              .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(viewModel.album.songs.isEmpty)
 
             Button(action: {
+              OrfeoHaptics.light()
               playerViewModel.shuffleItem(
                 item: viewModel.album,
                 isFromLocal: viewModel.isDownloaded)
             }) {
-              Text("Shuffle")
-                .foregroundColor(.white)
-                .customFont(.headline)
-                .padding(.vertical, 10)
-                .padding(.horizontal, 30)
-                .background(Color("PlayerColor"))
-                .cornerRadius(5)
-            }.disabled(viewModel.album.songs.isEmpty)
-          }.padding(10)
+              HStack(spacing: 6) {
+                Image(systemName: "shuffle")
+                  .font(.system(size: 13, weight: .semibold))
+                Text("Aleatorio")
+                  .font(.system(size: 14, weight: .semibold))
+              }
+              .frame(maxWidth: .infinity)
+              .padding(.vertical, 10)
+              .background(surface)
+              .foregroundColor(accent)
+              .overlay(
+                Capsule().stroke(accent.opacity(0.32), lineWidth: 1)
+              )
+              .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(viewModel.album.songs.isEmpty)
+          }
+          .padding(.horizontal, 14)
+          .padding(.vertical, 10)
         }.padding(10)
 
-        if viewModel.isLoading {
-          ProgressView()
+        if viewModel.isLoading && viewModel.album.songs.isEmpty {
+          VStack(spacing: 4) {
+            ForEach(0..<6, id: \.self) { _ in
+              OrfeoSkeletonRow()
+            }
+          }
+          .padding(.horizontal, 16)
         }
 
         SongView(
@@ -157,6 +186,9 @@ struct AlbumView: View {
         .environmentObject(downloadViewModel)
 
       }.playerBottomPadding(active: 100, inactive: 10)
+    }
+    .refreshable {
+      viewModel.setActiveAlbum(album: viewModel.album)
     }
     .toolbar {
       if !isDownloadScreen {
@@ -186,18 +218,18 @@ struct AlbumView: View {
               pins.toggle(album: viewModel.album)
             })
           Button(
-            "Album Info",
+            "Información del álbum",
             action: {
               self.showAlbumInfo.toggle()
               viewModel.getAlbumInfo()
             })
           Button(
-            "Share",
+            "Compartir",
             action: {
               self.showShareAlert = true
             })
         } label: {
-          Label("Album options", systemImage: "ellipsis.circle")
+          Label("Opciones del álbum", systemImage: "ellipsis.circle")
             .labelStyle(.iconOnly)
             .fixedSize()
         }
@@ -207,7 +239,7 @@ struct AlbumView: View {
           pins.toggle(album: viewModel.album)
         }) {
           Label(
-            pins.isPinned(album: viewModel.album) ? "Unpin album" : "Pin album",
+            pins.isPinned(album: viewModel.album) ? "Desfijar álbum" : "Fijar álbum",
             systemImage: pins.isPinned(album: viewModel.album)
               ? "pin.fill" : "pin"
           )

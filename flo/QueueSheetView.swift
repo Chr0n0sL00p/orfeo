@@ -45,27 +45,36 @@ struct QueueMenuButtons: View {
 
   var body: some View {
     Button {
+      OrfeoHaptics.light()
       player.playNext(
         songs: songs, contextName: contextName, isFromLocal: isFromLocal,
         isFromPlaylist: isFromPlaylist)
+      let label = songs.count == 1 ? (songs.first?.title ?? "Canción") : "\(songs.count) canciones"
+      OrfeoToastCenter.shared.show("A continuación: \(label)", icon: "text.insert")
     } label: {
-      Label("Play Next", systemImage: "text.insert")
+      Label("Reproducir a continuación", systemImage: "text.insert")
     }
 
     Button {
+      OrfeoHaptics.light()
       player.playAfter(
         songs: songs, contextName: contextName, isFromLocal: isFromLocal,
         isFromPlaylist: isFromPlaylist)
+      let label = songs.count == 1 ? (songs.first?.title ?? "Canción") : "\(songs.count) canciones"
+      OrfeoToastCenter.shared.show("Después: \(label)", icon: "text.append")
     } label: {
-      Label("Play After", systemImage: "text.append")
+      Label("Reproducir después", systemImage: "text.append")
     }
 
     Button {
+      OrfeoHaptics.light()
       player.appendToQueue(
         songs: songs, contextName: contextName, isFromLocal: isFromLocal,
         isFromPlaylist: isFromPlaylist)
+      let label = songs.count == 1 ? (songs.first?.title ?? "Canción") : "\(songs.count) canciones"
+      OrfeoToastCenter.shared.show("En cola: \(label)", icon: "text.badge.plus")
     } label: {
-      Label("Add to Queue", systemImage: "text.badge.plus")
+      Label("Agregar a la cola", systemImage: "text.badge.plus")
     }
   }
 }
@@ -89,6 +98,10 @@ struct QueueView: View {
   @State private var draggingIdx: Int?
   @State private var dropTargetIdx: Int?
   @State private var dropEdge: Edge?
+  @AppStorage(UserDefaultsKeys.orfeoAccentPreset) private var accentPreset = "gold"
+  @AppStorage(UserDefaultsKeys.orfeoBackgroundStyle) private var backgroundStyle = "obsidian"
+
+  private var accent: Color { OrfeoTheme.accentColor(for: accentPreset) }
 
   var body: some View {
     VStack(spacing: 0) {
@@ -100,6 +113,7 @@ struct QueueView: View {
           DragGesture()
             .onEnded { value in
               if value.translation.height > 80 {
+                OrfeoHaptics.light()
                 isPresented = false
               }
             }
@@ -107,39 +121,70 @@ struct QueueView: View {
 
       if player.queue.isEmpty {
         Spacer()
-        Text("Queue is empty")
-          .foregroundColor(.secondary)
-          .customFont(.subheadline)
+        OrfeoEmptyStateView(
+          icon: "music.note.list",
+          title: "La cola está vacía",
+          subtitle: "Desliza cualquier canción a la derecha para agregarla a la cola."
+        )
         Spacer()
       } else {
-        ScrollView(.vertical, showsIndicators: false) {
-          LazyVStack(spacing: 0) {
-            ForEach(Array(player.queue.enumerated()), id: \.element.objectID) { idx, song in
-              if isEditing {
-                queueRow(idx: idx, song: song)
-              } else {
-                queueRow(idx: idx, song: song)
-                  .contextMenu {
-                    QueueRowMenu(
-                      player: player, albums: albums, store: rowStore, idx: idx, song: song,
-                      disableActiveRemove: true
-                    ) { destination in
-                      isPresented = false
-                      onNavigate?(destination)
+        ScrollViewReader { scrollProxy in
+          ScrollView(.vertical, showsIndicators: false) {
+            LazyVStack(alignment: .leading, spacing: 2) {
+              ForEach(Array(player.queue.enumerated()), id: \.element.objectID) { idx, song in
+                if idx == player.activeQueueIdx {
+                  Text("SONANDO AHORA")
+                    .font(.system(size: 11, weight: .bold))
+                    .tracking(1.0)
+                    .foregroundColor(accent)
+                    .padding(.horizontal, 14)
+                    .padding(.top, 8)
+                    .padding(.bottom, 4)
+                } else if idx == player.activeQueueIdx + 1 {
+                  Text("A CONTINUACIÓN")
+                    .font(.system(size: 11, weight: .bold))
+                    .tracking(1.0)
+                    .foregroundColor(.white.opacity(0.45))
+                    .padding(.horizontal, 14)
+                    .padding(.top, 14)
+                    .padding(.bottom, 4)
+                }
+
+                if isEditing {
+                  queueRow(idx: idx, song: song)
+                    .id(idx)
+                } else {
+                  queueRow(idx: idx, song: song)
+                    .id(idx)
+                    .contextMenu {
+                      QueueRowMenu(
+                        player: player, albums: albums, store: rowStore, idx: idx, song: song,
+                        disableActiveRemove: true
+                      ) { destination in
+                        isPresented = false
+                        onNavigate?(destination)
+                      }
+                      .environmentObject(downloads)
                     }
-                    .environmentObject(downloads)
-                  }
+                }
+              }
+            }
+            .padding(.horizontal, 6)
+            .padding(.bottom, max(bottomSafeInset, 12) + 24)
+          }
+          .onAppear {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+              withAnimation(.easeOut(duration: 0.25)) {
+                scrollProxy.scrollTo(player.activeQueueIdx, anchor: .top)
               }
             }
           }
-          .padding(.horizontal, 4)
-          .padding(.bottom, max(bottomSafeInset, 12) + 24)
+          .onDrop(
+            of: [.text],
+            delegate: QueueListDropDelegate(
+              player: player, draggingIdx: $draggingIdx, dropTargetIdx: $dropTargetIdx,
+              dropEdge: $dropEdge))
         }
-        .onDrop(
-          of: [.text],
-          delegate: QueueListDropDelegate(
-            player: player, draggingIdx: $draggingIdx, dropTargetIdx: $dropTargetIdx,
-            dropEdge: $dropEdge))
       }
 
       bottomBar
@@ -148,14 +193,15 @@ struct QueueView: View {
         .padding(.bottom, max(bottomSafeInset, 12))
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background(Color(.systemBackground).ignoresSafeArea())
-    .alert("Clear queue?", isPresented: $showClearConfirm) {
-      Button("Cancel", role: .cancel) {}
-      Button("Clear Queue", role: .destructive) {
+    .background(OrfeoTheme.backgroundColor(for: backgroundStyle).ignoresSafeArea())
+    .alert("¿Vaciar cola?", isPresented: $showClearConfirm) {
+      Button("Cancelar", role: .cancel) {}
+      Button("Vaciar cola", role: .destructive) {
+        OrfeoHaptics.medium()
         player.clearQueue()
       }
     } message: {
-      Text("This removes all songs from the queue and stops playback.")
+      Text("Se eliminarán todas las canciones de la cola y se detendrá la reproducción.")
     }
     .onAppear {
       rowStore.refreshStars()
@@ -178,26 +224,28 @@ struct QueueView: View {
     VStack(alignment: .leading, spacing: 8) {
       HStack(alignment: .center, spacing: 12) {
         VStack(alignment: .leading, spacing: 2) {
-          Text("Queue")
+          Text("Cola")
             .customFont(.title2)
             .fontWeight(.bold)
+            .foregroundColor(.white)
 
-          Text(player.queue.isEmpty ? "Nothing queued" : "\(player.queue.count) songs")
-            .foregroundColor(.secondary)
+          Text(player.queue.isEmpty ? "Sin canciones" : "\(player.queue.count) canciones")
+            .foregroundColor(.white.opacity(0.55))
             .customFont(.subheadline)
         }
 
         Spacer()
 
         Button {
+          OrfeoHaptics.light()
           isPresented = false
         } label: {
           Image(systemName: "chevron.down")
             .font(.title3.weight(.semibold))
-            .foregroundColor(.primary)
+            .foregroundColor(.white)
             .padding(.vertical, 8)
             .padding(.horizontal, 12)
-            .background(Color.primary.opacity(0.08))
+            .background(Color.white.opacity(0.1))
             .clipShape(Capsule())
         }
         .keyboardShortcut(.escape, modifiers: [])
@@ -207,9 +255,9 @@ struct QueueView: View {
         Text(
           player.queue.isEmpty
             ? ""
-            : "From \(player.nowPlaying.contextName ?? player.nowPlaying.albumName ?? "")"
+            : "Desde \(player.nowPlaying.contextName ?? player.nowPlaying.albumName ?? "")"
         )
-        .foregroundColor(.secondary)
+        .foregroundColor(.white.opacity(0.55))
         .customFont(.subheadline)
         .lineLimit(1)
 
@@ -217,65 +265,61 @@ struct QueueView: View {
 
         Button {
           if !player.queue.isEmpty {
+            OrfeoHaptics.selection()
             isEditing.toggle()
           }
         } label: {
           Image(systemName: isEditing ? "checkmark" : "pencil")
-            .foregroundColor(Color.accentColor)
+            .foregroundColor(accent)
             .fontWeight(.bold)
-            .padding(5)
+            .padding(6)
             .background(
-              isEditing ? Color.gray.opacity(0.2) : Color.clear
+              isEditing ? accent.opacity(0.2) : Color.clear
             )
-            .cornerRadius(5)
+            .cornerRadius(7)
         }
         .disabled(player.queue.isEmpty)
 
         Button {
+          OrfeoHaptics.light()
           showClearConfirm = true
         } label: {
           Image(systemName: "trash")
-            .foregroundColor(Color.accentColor)
+            .foregroundColor(accent)
             .fontWeight(.bold)
-            .padding(5)
+            .padding(6)
         }
         .disabled(player.queue.isEmpty)
 
         Button {
+          OrfeoHaptics.selection()
           player.shuffleCurrentQueue()
         } label: {
           Image(systemName: "shuffle")
-            .foregroundColor(Color.accentColor)
+            .foregroundColor(player.isShuffling ? accent : .white.opacity(0.55))
             .fontWeight(.bold)
-            .padding(5)
+            .padding(6)
             .background(
-              player.isShuffling ? Color.gray.opacity(0.2) : Color.clear
+              player.isShuffling ? accent.opacity(0.2) : Color.clear
             )
-            .cornerRadius(5)
+            .cornerRadius(7)
         }
 
         Button {
+          OrfeoHaptics.selection()
           player.setPlaybackMode()
         } label: {
-          Image(systemName: "repeat")
-            .foregroundColor(Color.accentColor)
-            .fontWeight(.bold)
-            .overlay(
-              Group {
-                Text("1")
-                  .foregroundColor(Color.accentColor)
-                  .font(.caption)
-                  .clipShape(Circle())
-                  .offset(x: 10, y: -5)
-                  .fontWeight(.bold)
-              }.opacity(player.playbackMode == PlaybackMode.repeatOnce ? 1 : 0)
+          Image(systemName: player.playbackMode == PlaybackMode.repeatOnce ? "repeat.1" : "repeat")
+            .foregroundColor(
+              player.playbackMode == PlaybackMode.defaultPlayback ? .white.opacity(0.55) : accent
             )
-            .padding(5)
+            .fontWeight(.bold)
+            .padding(6)
             .background(
               player.playbackMode == PlaybackMode.defaultPlayback
-                ? Color.clear : Color.gray.opacity(0.2)
+                ? Color.clear : accent.opacity(0.2)
             )
-            .cornerRadius(5)
+            .cornerRadius(7)
         }
       }
     }
@@ -287,18 +331,25 @@ struct QueueView: View {
   private func queueRow(idx: Int, song: QueueEntity) -> some View {
     let isActive = player.activeQueueIdx == idx
 
-    HStack(alignment: .center, spacing: 10) {
+    HStack(alignment: .center, spacing: 11) {
       if isEditing {
         Image(systemName: "line.3.horizontal")
           .font(.callout)
-          .foregroundColor(.secondary)
+          .foregroundColor(.white.opacity(0.45))
       }
+
+      OrfeoArtworkView(
+        pathOrUrl: AlbumService.shared.getCoverArt(id: song.albumId ?? ""),
+        size: 42,
+        cornerRadius: 8
+      )
 
       VStack(alignment: .leading, spacing: 2) {
         HStack(alignment: .center, spacing: 6) {
           Text(song.songName ?? "")
             .customFont(.callout)
-            .fontWeight(.medium)
+            .fontWeight(isActive ? .semibold : .medium)
+            .foregroundColor(isActive ? accent : .white)
             .lineLimit(1)
 
           if ExplicitStatus(from: song.explicitStatus).isExplicit {
@@ -307,19 +358,21 @@ struct QueueView: View {
         }
 
         Text(song.artistName ?? "")
-          .foregroundColor(.secondary)
+          .foregroundColor(.white.opacity(0.55))
           .customFont(.caption1)
           .lineLimit(1)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
 
       Text(timeString(for: song.duration))
-        .foregroundColor(.secondary)
+        .foregroundColor(.white.opacity(0.45))
         .customFont(.caption1)
+        .monospacedDigit()
 
       if isEditing {
         Button {
           guard !isActive else { return }
+          OrfeoHaptics.light()
           player.removeFromQueue(at: idx)
         } label: {
           Image(systemName: "minus.circle.fill")
@@ -330,25 +383,26 @@ struct QueueView: View {
         .buttonStyle(.plain)
       }
     }
-    .padding(.vertical, 8)
+    .padding(.vertical, 7)
     .padding(.horizontal, 12)
     .background(
       dropTargetIdx == idx
-        ? Color.accentColor.opacity(0.25)
-        : (isActive ? Color.gray.opacity(0.1) : Color.clear),
-      in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+        ? accent.opacity(0.25)
+        : (isActive ? accent.opacity(0.12) : Color.clear),
+      in: RoundedRectangle(cornerRadius: 12, style: .continuous)
     )
     .overlay(alignment: dropEdge == .bottom ? .bottom : .top) {
       if dropTargetIdx == idx {
         RoundedRectangle(cornerRadius: 2)
-          .fill(Color.accentColor)
+          .fill(accent)
           .frame(height: 3)
       }
     }
-    .opacity(draggingIdx == idx && dropTargetIdx != nil ? 0.45 : 1)
+    .opacity(draggingIdx == idx && dropTargetIdx != nil ? 0.45 : (idx < player.activeQueueIdx ? 0.55 : 1))
     .contentShape(Rectangle())
     .onTapGesture {
       guard !isEditing else { return }
+      OrfeoHaptics.light()
       player.playFromQueue(idx: idx)
     }
     .onDrag {

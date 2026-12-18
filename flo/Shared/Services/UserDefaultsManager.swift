@@ -283,6 +283,8 @@ extension UserDefaultsKeys {
 }
 
 enum OrfeoTheme {
+  static let gold = Color(red: 0.898, green: 0.765, blue: 0.482)
+
   static func accentColor(for preset: String) -> Color {
     switch preset {
     case "ivory":

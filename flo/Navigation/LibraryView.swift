@@ -60,6 +60,8 @@ struct LibraryView: View {
     } else {
       return viewModel.albums.filter { album in
         album.name.localizedCaseInsensitiveContains(searchAlbum)
+          || album.artist.localizedCaseInsensitiveContains(searchAlbum)
+          || album.albumArtist.localizedCaseInsensitiveContains(searchAlbum)
       }
     }
   }

@@ -474,9 +474,20 @@ enum OrfeoImagePipelineConfigurator {
 
     let scale: CGFloat = 3.0
     let clampedPoints = max(24, min(pointSize, 512))
-    let pixelMax = Float(clampedPoints * scale)
-    let key = canonicalImageId(for: trimmed, pixelMax: Int(pixelMax))
-    let thumb = ImageRequest.ThumbnailOptions(maxPixelSize: pixelMax)
+    let rawPixels = clampedPoints * scale
+    // Bucket pixel sizes into standard tiers so Home, Albums, Search & Miniplayer share decoded Nuke cache entries
+    let bucketedPixels: Float
+    if rawPixels <= 180 {
+      bucketedPixels = 180
+    } else if rawPixels <= 420 {
+      bucketedPixels = 420
+    } else if rawPixels <= 600 {
+      bucketedPixels = 600
+    } else {
+      bucketedPixels = 1024
+    }
+    let key = canonicalImageId(for: trimmed, pixelMax: Int(bucketedPixels))
+    let thumb = ImageRequest.ThumbnailOptions(maxPixelSize: bucketedPixels)
 
     return ImageRequest(
       url: url,
@@ -784,11 +795,12 @@ struct SpotifySwipeRow: ViewModifier {
   var onSecondary: (() -> Void)? = nil
   var secondaryIcon: String = "heart.fill"
 
-  @State private var offsetX: CGFloat = 0
-  @State private var isHorizontalLock: Bool = false
+  @GestureState private var dragOffsetX: CGFloat = 0
   @State private var crossedThreshold: Bool = false
 
   private let triggerThreshold: CGFloat = 62
+
+  private var offsetX: CGFloat { dragOffsetX }
 
   func body(content: Content) -> some View {
     ZStack {
@@ -837,40 +849,42 @@ struct SpotifySwipeRow: ViewModifier {
 
       content
         .offset(x: offsetX)
+        .animation(.spring(response: 0.28, dampingFraction: 0.8), value: offsetX == 0)
         .simultaneousGesture(
           DragGesture(minimumDistance: 24, coordinateSpace: .local)
-            .onChanged { value in
+            .updating($dragOffsetX) { value, state, _ in
               let dx = value.translation.width
               let dy = value.translation.height
-              if !isHorizontalLock {
-                guard abs(dx) > abs(dy) * 1.75 else { return }
-                isHorizontalLock = true
+              // Strict horizontal lock: ignore vertical scrolls so rows never jiggle or get stuck
+              guard abs(dx) > abs(dy) * 1.8 else {
+                state = 0
+                return
               }
               if dx < 0 && onSecondary == nil {
-                offsetX = 0
+                state = 0
                 return
               }
               let damped = dx > 0 ? min(dx * 0.78, 96) : max(dx * 0.78, -96)
+              state = damped
               let nowCrossed = abs(damped) >= triggerThreshold
               if nowCrossed && !crossedThreshold {
-                crossedThreshold = true
-                OrfeoHaptics.medium()
+                DispatchQueue.main.async {
+                  crossedThreshold = true
+                  OrfeoHaptics.medium()
+                }
               } else if !nowCrossed && crossedThreshold {
-                crossedThreshold = false
+                DispatchQueue.main.async { crossedThreshold = false }
               }
-              offsetX = damped
             }
-            .onEnded { _ in
-              guard isHorizontalLock else { return }
-              let finalX = offsetX
-              isHorizontalLock = false
+            .onEnded { value in
               crossedThreshold = false
-              withAnimation(.spring(response: 0.3, dampingFraction: 0.78)) {
-                offsetX = 0
-              }
-              if finalX >= triggerThreshold {
+              let dx = value.translation.width
+              let dy = value.translation.height
+              guard abs(dx) > abs(dy) * 1.8 else { return }
+              let damped = dx > 0 ? min(dx * 0.78, 96) : max(dx * 0.78, -96)
+              if damped >= triggerThreshold {
                 onQueue()
-              } else if finalX <= -triggerThreshold, let onSecondary {
+              } else if damped <= -triggerThreshold, let onSecondary {
                 onSecondary()
               }
             }
@@ -923,6 +937,239 @@ struct TrackDownloadBadge: View {
       Image(systemName: "arrow.down.circle.fill")
         .font(.system(size: 13))
         .foregroundColor(accent)
+    }
+  }
+}
+
+// MARK: - Apple Music / Spotify Style Reusable Components
+
+/// Smooth marquee text that only scrolls when the text overflows its container width.
+struct OrfeoMarqueeText: View {
+  let text: String
+  let font: Font
+  let color: Color
+  var speed: Double = 28.0
+  var delay: Double = 1.6
+
+  @State private var textWidth: CGFloat = 0
+  @State private var containerWidth: CGFloat = 0
+  @State private var offset: CGFloat = 0
+  @State private var animationId = UUID()
+
+  private var needsScroll: Bool { textWidth > containerWidth + 2 }
+  private let gap: CGFloat = 36
+
+  var body: some View {
+    GeometryReader { geo in
+      ZStack(alignment: .leading) {
+        if needsScroll {
+          HStack(spacing: gap) {
+            label
+            label
+          }
+          .offset(x: offset)
+        } else {
+          label
+        }
+      }
+      .frame(width: geo.size.width, alignment: .leading)
+      .clipped()
+      .mask(
+        HStack(spacing: 0) {
+          if needsScroll && offset < -1 {
+            LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
+              .frame(width: 10)
+          }
+          Rectangle().fill(Color.black)
+          if needsScroll {
+            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+              .frame(width: 14)
+          }
+        }
+      )
+      .onAppear {
+        containerWidth = geo.size.width
+        restartMarquee()
+      }
+      .onChange(of: geo.size.width) { newW in
+        containerWidth = newW
+        restartMarquee()
+      }
+      .onChange(of: text) { _ in
+        restartMarquee()
+      }
+    }
+    .background(
+      label
+        .fixedSize(horizontal: true, vertical: false)
+        .hidden()
+        .background(
+          GeometryReader { tGeo in
+            Color.clear
+              .onAppear {
+                textWidth = tGeo.size.width
+                restartMarquee()
+              }
+              .onChange(of: tGeo.size.width) { newW in
+                textWidth = newW
+                restartMarquee()
+              }
+          }
+        )
+    )
+    .id(animationId)
+  }
+
+  private var label: some View {
+    Text(text)
+      .font(font)
+      .foregroundColor(color)
+      .lineLimit(1)
+      .fixedSize(horizontal: true, vertical: false)
+  }
+
+  private func restartMarquee() {
+    offset = 0
+    guard needsScroll else { return }
+    let distance = textWidth + gap
+    let duration = max(3.0, Double(distance) / speed)
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+      guard needsScroll else { return }
+      withAnimation(.linear(duration: duration).repeatForever(autoreverses: false)) {
+        offset = -distance
+      }
+    }
+  }
+}
+
+/// Subtle pulsing skeleton shimmer for loading lists & album grids.
+struct OrfeoSkeletonModifier: ViewModifier {
+  @State private var pulse = false
+  func body(content: Content) -> some View {
+    content
+      .opacity(pulse ? 0.42 : 0.16)
+      .onAppear {
+        withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
+          pulse = true
+        }
+      }
+  }
+}
+
+struct OrfeoSkeletonRow: View {
+  var body: some View {
+    HStack(spacing: 12) {
+      RoundedRectangle(cornerRadius: 8, style: .continuous)
+        .fill(Color.white)
+        .frame(width: 48, height: 48)
+      VStack(alignment: .leading, spacing: 7) {
+        RoundedRectangle(cornerRadius: 4, style: .continuous)
+          .fill(Color.white)
+          .frame(width: 170, height: 13)
+        RoundedRectangle(cornerRadius: 4, style: .continuous)
+          .fill(Color.white)
+          .frame(width: 110, height: 10)
+      }
+      Spacer()
+    }
+    .padding(.vertical, 6)
+    .modifier(OrfeoSkeletonModifier())
+  }
+}
+
+struct OrfeoSkeletonCard: View {
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      RoundedRectangle(cornerRadius: 12, style: .continuous)
+        .fill(Color.white)
+        .aspectRatio(1, contentMode: .fit)
+      RoundedRectangle(cornerRadius: 4, style: .continuous)
+        .fill(Color.white)
+        .frame(height: 12)
+      RoundedRectangle(cornerRadius: 4, style: .continuous)
+        .fill(Color.white)
+        .frame(width: 80, height: 10)
+    }
+    .modifier(OrfeoSkeletonModifier())
+  }
+}
+
+/// Clean Apple Music / Spotify-style empty state view.
+struct OrfeoEmptyStateView: View {
+  let icon: String
+  let title: String
+  let subtitle: String
+  var actionTitle: String? = nil
+  var action: (() -> Void)? = nil
+
+  var body: some View {
+    VStack(spacing: 12) {
+      Image(systemName: icon)
+        .font(.system(size: 38, weight: .light))
+        .foregroundColor(OrfeoTheme.gold.opacity(0.75))
+      Text(title)
+        .font(.system(size: 17, weight: .semibold))
+        .foregroundColor(.white.opacity(0.92))
+        .multilineTextAlignment(.center)
+      Text(subtitle)
+        .font(.system(size: 13))
+        .foregroundColor(.white.opacity(0.55))
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 28)
+      if let actionTitle, let action {
+        Button(action: action) {
+          Text(actionTitle)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundColor(.black)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 9)
+            .background(Capsule().fill(OrfeoTheme.gold))
+        }
+        .padding(.top, 4)
+      }
+    }
+    .frame(maxWidth: .infinity)
+    .padding(.vertical, 48)
+  }
+}
+
+/// Honest favorite toggle helper with offline check, star/unstar toggle, and accurate toast feedback.
+enum OrfeoFavoriteHelper {
+  static func toggleFavorite(
+    songId: String,
+    title: String,
+    currentlyStarred: Bool,
+    onCompleted: ((Bool) -> Void)? = nil
+  ) {
+    guard NetworkMonitor.shared.isServerReachable else {
+      OrfeoHaptics.light()
+      OrfeoToastCenter.shared.show("Sin conexión con Odiseo", icon: "wifi.slash")
+      return
+    }
+    if currentlyStarred {
+      AlbumService.shared.unstarSong(id: songId) { ok in
+        DispatchQueue.main.async {
+          if ok {
+            OrfeoHaptics.light()
+            OrfeoToastCenter.shared.show("Quitada de favoritas: \(title)", icon: "heart.slash")
+            onCompleted?(false)
+          } else {
+            OrfeoToastCenter.shared.show("No se pudo actualizar favorita", icon: "exclamationmark.triangle")
+          }
+        }
+      }
+    } else {
+      AlbumService.shared.starSong(id: songId) { ok in
+        DispatchQueue.main.async {
+          if ok {
+            OrfeoHaptics.medium()
+            OrfeoToastCenter.shared.show("Favorita: \(title)", icon: "heart.fill")
+            onCompleted?(true)
+          } else {
+            OrfeoToastCenter.shared.show("No se pudo guardar favorita", icon: "exclamationmark.triangle")
+          }
+        }
+      }
     }
   }
 }

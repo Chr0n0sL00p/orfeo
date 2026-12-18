@@ -102,11 +102,14 @@ struct FloatingPlayerView: View {
 
           VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .center, spacing: 6) {
-              Text(viewModel.nowPlaying.songName ?? "")
-                .foregroundColor(Color(red: 0.96, green: 0.94, blue: 0.89))
-                .customFont(.callout)
-                .fontWeight(.semibold)
-                .lineLimit(1)
+              OrfeoMarqueeText(
+                text: viewModel.nowPlaying.songName ?? "",
+                font: .system(size: 15, weight: .semibold),
+                color: Color(red: 0.96, green: 0.94, blue: 0.89),
+                speed: 24,
+                delay: 2.0
+              )
+              .frame(height: 20)
 
               if ExplicitStatus(from: viewModel.nowPlaying.explicitStatus).isExplicit {
                 ExplicitBadge(size: .compact)
@@ -114,16 +117,26 @@ struct FloatingPlayerView: View {
             }
 
             HStack(spacing: 5) {
-              if let outputName = viewModel.externalOutputName, !outputName.isEmpty {
-                Image(systemName: "airplayaudio")
+              if viewModel.isMediaFailed {
+                Image(systemName: "exclamationmark.triangle.fill")
                   .font(.system(size: 10, weight: .semibold))
-                  .foregroundColor(accent)
-              }
+                  .foregroundColor(.orange)
+                Text("Error · Toca para reintentar")
+                  .foregroundColor(.orange)
+                  .customFont(.caption1)
+                  .lineLimit(1)
+              } else {
+                if let outputName = viewModel.externalOutputName, !outputName.isEmpty {
+                  Image(systemName: "airplayaudio")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(accent)
+                }
 
-              Text(viewModel.nowPlaying.artistName ?? "")
-                .foregroundColor(Color(red: 0.58, green: 0.55, blue: 0.50))
-                .customFont(.caption1)
-                .lineLimit(1)
+                Text(viewModel.nowPlaying.artistName ?? "")
+                  .foregroundColor(Color(red: 0.58, green: 0.55, blue: 0.50))
+                  .customFont(.caption1)
+                  .lineLimit(1)
+              }
             }
           }
 
@@ -193,6 +206,16 @@ struct FloatingPlayerView: View {
             ProgressView()
               .progressViewStyle(CircularProgressViewStyle(tint: accent))
               .scaleEffect(0.75)
+          } else if viewModel.isMediaFailed {
+            Button {
+              OrfeoHaptics.medium()
+              viewModel.retryCurrentTrack()
+            } label: {
+              Image(systemName: "arrow.clockwise")
+                .font(.system(size: 17, weight: .bold))
+                .foregroundColor(.orange)
+            }
+            .buttonStyle(.plain)
           } else {
             Button {
               OrfeoHaptics.light()
@@ -203,7 +226,6 @@ struct FloatingPlayerView: View {
                 .foregroundColor(Color(red: 0.96, green: 0.94, blue: 0.89))
             }
             .buttonStyle(.plain)
-            .opacity(viewModel.isMediaFailed ? 0.3 : 1)
           }
 
           if showNextButton {

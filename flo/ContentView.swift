@@ -988,9 +988,7 @@ struct ContentView: View {
             Spacer()
 
             if playerPresence.hasNowPlaying {
-              let isSmallScreen = safeWidth > 0 ? safeWidth <= 390 : UIScreen.main.bounds.width <= 390
               let isPad = UIDevice.current.userInterfaceIdiom == .pad
-              let bottomPadding: CGFloat = isSmallScreen ? 32 : 0
               let playerWidth: CGFloat? =
                 isPad
                 ? (safeWidth > 0 ? min(720, max(0, safeWidth - 32)) : 720)
@@ -1001,7 +999,7 @@ struct ContentView: View {
                 #if targetEnvironment(macCatalyst)
                   24
                 #else
-                  return isPad ? 0 : (54 + bottomPadding)
+                  return isPad ? 0 : 56
                 #endif
               }()
 
@@ -1463,9 +1461,11 @@ struct LibrarySearchTabView: View {
         OrfeoToastCenter.shared.show("Siguiente: \(song.title)", icon: "text.badge.plus")
       },
       onSecondary: !isLoggedIn ? nil : {
-        AlbumService.shared.starSong(id: song.id) { _ in }
-        OrfeoHaptics.success()
-        OrfeoToastCenter.shared.show("Favorita: \(song.title)", icon: "heart.fill")
+        OrfeoFavoriteHelper.toggleFavorite(
+          songId: song.id,
+          title: song.title,
+          currentlyStarred: song.starred
+        )
       }
     )
     .onTapGesture {
@@ -1652,30 +1652,31 @@ struct LibrarySearchTabView: View {
     } else if let topSong = songs.first {
       let cover = albumViewModel.getAlbumCoverArt(
         id: topSong.albumId, artistName: topSong.artist, albumName: topSong.albumName)
-      HStack(spacing: 14) {
-        OrfeoArtworkView(pathOrUrl: cover, size: 74, cornerRadius: 10)
-        VStack(alignment: .leading, spacing: 4) {
-          Text("RESULTADO PRINCIPAL")
-            .font(.system(size: 10, weight: .bold))
-            .tracking(0.8)
-            .foregroundColor(accent)
-          Text(topSong.title)
-            .font(.title3.weight(.bold))
-            .foregroundColor(Color(red: 0.96, green: 0.94, blue: 0.89))
-            .lineLimit(1)
-          Text("Canción · \(topSong.artist)")
-            .font(.caption.weight(.medium))
-            .foregroundColor(.secondary)
-            .lineLimit(1)
-        }
-        Spacer()
-        Button {
-          OrfeoHaptics.light()
-          recordQueryInHistory()
-          var pl = Playlist(name: "Búsqueda")
-          pl.songs = songs
-          playerViewModel.playBySong(idx: 0, item: pl, isFromLocal: !isLoggedIn)
-        } label: {
+      Button {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        OrfeoHaptics.light()
+        recordQueryInHistory()
+        var pl = Playlist(name: "Búsqueda")
+        pl.songs = songs
+        playerViewModel.playBySong(idx: 0, item: pl, isFromLocal: !isLoggedIn)
+      } label: {
+        HStack(spacing: 14) {
+          OrfeoArtworkView(pathOrUrl: cover, size: 74, cornerRadius: 10)
+          VStack(alignment: .leading, spacing: 4) {
+            Text("RESULTADO PRINCIPAL")
+              .font(.system(size: 10, weight: .bold))
+              .tracking(0.8)
+              .foregroundColor(accent)
+            Text(topSong.title)
+              .font(.title3.weight(.bold))
+              .foregroundColor(Color(red: 0.96, green: 0.94, blue: 0.89))
+              .lineLimit(1)
+            Text("Canción · \(topSong.artist)")
+              .font(.caption.weight(.medium))
+              .foregroundColor(.secondary)
+              .lineLimit(1)
+          }
+          Spacer()
           Image(systemName: "play.fill")
             .font(.system(size: 18, weight: .bold))
             .foregroundColor(.black)
@@ -1683,12 +1684,12 @@ struct LibrarySearchTabView: View {
             .background(accent)
             .clipShape(Circle())
         }
-        .buttonStyle(.plain)
+        .padding(14)
+        .background(surface)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(accent.opacity(0.24), lineWidth: 0.9))
       }
-      .padding(14)
-      .background(surface)
-      .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-      .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(accent.opacity(0.24), lineWidth: 0.9))
+      .buttonStyle(.plain)
       .padding(.horizontal, 16)
     } else if let topAlbum = albums.first {
       let cover = albumViewModel.getAlbumCoverArt(id: topAlbum.id, albumCover: topAlbum.albumCover)
@@ -1861,7 +1862,21 @@ struct LibrarySearchTabView: View {
 
             if (selectedScope == .all || selectedScope == .songs) && !songs.isEmpty {
               VStack(alignment: .leading, spacing: 8) {
-                sectionHeader(title: "Canciones")
+                HStack {
+                  sectionHeader(title: "Canciones")
+                  Spacer()
+                  if selectedScope == .all && songs.count > 5 {
+                    Button {
+                      OrfeoHaptics.selection()
+                      withAnimation(.easeInOut(duration: 0.2)) { selectedScope = .songs }
+                    } label: {
+                      Text("Ver todo (\(songs.count))")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(accent)
+                    }
+                    .padding(.trailing, 16)
+                  }
+                }
                 let visibleSongs = selectedScope == .songs ? songs : Array(songs.prefix(5))
                 LazyVStack(spacing: 2) {
                   ForEach(Array(visibleSongs.enumerated()), id: \.element.id) { idx, song in
@@ -1877,7 +1892,21 @@ struct LibrarySearchTabView: View {
 
             if (selectedScope == .all || selectedScope == .albums) && !albums.isEmpty {
               VStack(alignment: .leading, spacing: 10) {
-                sectionHeader(title: "Álbumes")
+                HStack {
+                  sectionHeader(title: "Álbumes")
+                  Spacer()
+                  if selectedScope == .all && albums.count > 10 {
+                    Button {
+                      OrfeoHaptics.selection()
+                      withAnimation(.easeInOut(duration: 0.2)) { selectedScope = .albums }
+                    } label: {
+                      Text("Ver todo (\(albums.count))")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(accent)
+                    }
+                    .padding(.trailing, 16)
+                  }
+                }
                 if selectedScope == .albums {
                   LazyVGrid(columns: columns, spacing: 12) {
                     ForEach(albums) { album in
@@ -2036,9 +2065,14 @@ struct LibrarySearchTabView: View {
       if albumViewModel.recentlyAddedAlbums.isEmpty { albumViewModel.fetchRecentlyAddedAlbums() }
       if radiosViewModel.radios.isEmpty { radiosViewModel.fetchAllRadios() }
       if albumViewModel.downloadedAlbums.isEmpty { albumViewModel.fetchDownloadedAlbums() }
-      let cached = StreamCacheManager.shared.getCachedSongs()
-      let downloaded = AlbumService.shared.getAllDownloadedSongs()
-      offlineSongs = Array(Set(cached + downloaded))
+      DispatchQueue.global(qos: .userInitiated).async {
+        let cached = StreamCacheManager.shared.getCachedSongs()
+        let downloaded = AlbumService.shared.getAllDownloadedSongs()
+        let merged = Array(Set(cached + downloaded))
+        DispatchQueue.main.async {
+          offlineSongs = merged
+        }
+      }
       fetchGenres()
       if ProcessInfo.processInfo.arguments.contains("-UITestPushGenre") {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {

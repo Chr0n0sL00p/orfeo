@@ -11,6 +11,7 @@ import SwiftUI
 private struct LyricsSynchronizedList: View {
   @ObservedObject var viewModel: PlayerViewModel
   @ObservedObject var tracker: PlaybackProgressTracker
+  @State private var lastManualScrollAt: Date = .distantPast
 
   var isPlainLyrics: Bool {
     viewModel.lyrics.count == 1
@@ -20,6 +21,7 @@ private struct LyricsSynchronizedList: View {
     ScrollViewReader { proxy in
       ScrollView(.vertical, showsIndicators: false) {
         LazyVStack(spacing: 20) {
+          Spacer().frame(height: 24)
           ForEach(Array(viewModel.lyrics.enumerated()), id: \.element.id) { index, line in
             LyricLineView(
               text: line.text,
@@ -31,6 +33,7 @@ private struct LyricsSynchronizedList: View {
             .onTapGesture {
               guard !isPlainLyrics, viewModel.nowPlaying.duration > 0 else { return }
               OrfeoHaptics.light()
+              lastManualScrollAt = .distantPast
               let progress = line.timestamp / viewModel.nowPlaying.duration
               viewModel.seek(to: progress)
               viewModel.play()
@@ -41,6 +44,21 @@ private struct LyricsSynchronizedList: View {
         }
         .padding(.horizontal, 30)
       }
+      .simultaneousGesture(
+        DragGesture(minimumDistance: 10)
+          .onChanged { _ in
+            lastManualScrollAt = Date()
+          }
+      )
+      .mask(
+        VStack(spacing: 0) {
+          LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+            .frame(height: 28)
+          Rectangle().fill(Color.black)
+          LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+            .frame(height: 44)
+        }
+      )
       .onAppear {
         guard !isPlainLyrics else { return }
         guard tracker.currentLyricsLineIndex >= 0 else { return }
@@ -50,6 +68,8 @@ private struct LyricsSynchronizedList: View {
       .onChange(of: tracker.currentLyricsLineIndex) { newIndex in
         guard !isPlainLyrics else { return }
         guard newIndex >= 0 else { return }
+        // Don't fight the user if they manually scrolled within the last 4 seconds
+        guard Date().timeIntervalSince(lastManualScrollAt) > 4.0 else { return }
 
         withAnimation(.easeInOut(duration: 0.45)) {
           proxy.scrollTo(newIndex, anchor: .center)

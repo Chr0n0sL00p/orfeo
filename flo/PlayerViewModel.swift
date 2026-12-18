@@ -9,6 +9,7 @@ import AVFoundation
 import Combine
 import CoreData
 import MediaPlayer
+import Nuke
 import SwiftUI
 import os
 
@@ -623,7 +624,7 @@ class PlayerViewModel: ObservableObject {
         return
       }
     }
-    nextSong()
+    nextSong(isUserInitiated: false)
     UserDefaultsManager.removeObject(key: UserDefaultsKeys.nowPlayingProgress)
   }
 
@@ -752,6 +753,7 @@ class PlayerViewModel: ObservableObject {
 
     self.manuallyActivatedItem = newItem
     let isLocalItem = (newItem.asset as? AVURLAsset)?.url.isFileURL ?? false
+    self.isMediaLoading = !isLocalItem
     self.player?.automaticallyWaitsToMinimizeStalling = !isLocalItem
     self.player?.volume = playbackVolume
     self.player?.removeAllItems()
@@ -864,16 +866,15 @@ class PlayerViewModel: ObservableObject {
         case .readyToPlay:
           self.failedSkipCount = 0
           self.didHandleFailureForItem = nil
-          DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-            self.isMediaLoading = false
-            self.isMediaFailed = false
-          }
+          self.isMediaLoading = false
+          self.isMediaFailed = false
         case .failed:
           self.handleCurrentItemFailure()
         case .unknown:
-          self.isMediaLoading = false
+          let isLocal = (item.asset as? AVURLAsset)?.url.isFileURL ?? false
+          self.isMediaLoading = !isLocal
         @unknown default:
-          self.isMediaLoading = true
+          self.isMediaLoading = false
         }
       }
   }
@@ -1332,7 +1333,7 @@ class PlayerViewModel: ObservableObject {
       guard let self, self.playerItem === endedItem, self.queuedNextItem != nil else { return }
       self.gaplessLog("watchdog: AVQueuePlayer did not advance, using fallback")
       self.discardQueuedNextItem()
-      self.nextSong()
+      self.nextSong(isUserInitiated: false)
       UserDefaultsManager.removeObject(key: UserDefaultsKeys.nowPlayingProgress)
     }
     advanceWatchdogWorkItem = work
@@ -1357,7 +1358,8 @@ class PlayerViewModel: ObservableObject {
   private func addPeriodicTimeObserver() {
     guard timeObserverToken == nil, let player = self.player else { return }
 
-    let interval = CMTime(seconds: 1, preferredTimescale: CMTimeScale(NSEC_PER_SEC))
+    // 5Hz isolated inside PlaybackProgressTracker for silky scrubber & tight lyrics sync
+    let interval = CMTime(seconds: 0.2, preferredTimescale: 600)
 
     timeObserverToken = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) {
       [weak self] time in
@@ -1434,7 +1436,7 @@ class PlayerViewModel: ObservableObject {
           self.pause()
           OrfeoToastCenter.shared.show("Temporizador: pista finalizada", icon: "moon.zzz.fill")
         } else {
-          self.nextSong()
+          self.nextSong(isUserInitiated: false)
           UserDefaultsManager.removeObject(key: UserDefaultsKeys.nowPlayingProgress)
         }
       }
@@ -1520,13 +1522,16 @@ class PlayerViewModel: ObservableObject {
       }
     }
 
-    // 3. Portada remota desde Navidrome
+    // 3. Portada desde caché Nuke (instantánea) o remota desde Navidrome
     if resolvedImage == nil,
       let remoteURL = URL(string: albumCoverArt),
-      remoteURL.scheme == "https" || remoteURL.scheme == "http",
-      let data = try? Data(contentsOf: remoteURL)
+      remoteURL.scheme == "https" || remoteURL.scheme == "http"
     {
-      resolvedImage = UIImage(data: data)
+      if let cached = ImagePipeline.shared.cache.cachedImage(for: ImageRequest(url: remoteURL)) {
+        resolvedImage = cached.image
+      } else if let data = try? Data(contentsOf: remoteURL) {
+        resolvedImage = UIImage(data: data)
+      }
     }
 
     // 4. Fallback limpio a placeholder (nunca dejar pegada la portada anterior)
@@ -1637,7 +1642,10 @@ class PlayerViewModel: ObservableObject {
       isRecoveringFromStall = false
       stallRetryCount = 0
     }
-    self.isMediaLoading = false
+    let isLocal = (player?.currentItem?.asset as? AVURLAsset)?.url.isFileURL ?? false
+    if isLocal || player?.currentItem?.status == .readyToPlay {
+      self.isMediaLoading = false
+    }
     self.updateNowPlayingInfo(progress: self.progress, rate: playbackSpeed)
     MPNowPlayingInfoCenter.default().playbackState = .playing
   }
@@ -1851,11 +1859,25 @@ class PlayerViewModel: ObservableObject {
   }
 
   func shuffleItem<T: Playable>(item: T, isFromLocal: Bool) {
-    var shuffledItem = item
-    shuffledItem.songs.shuffle()
+    // Persist original unshuffled order in Core Data so turning shuffle OFF restores it cleanly.
+    let orderedQueue = PlaybackService.shared.addToQueue(item: item, isFromLocal: isFromLocal)
+    self.isShuffling = true
+    UserDefaultsManager.isShuffling = true
+    let shuffled = orderedQueue.shuffled()
+    self.activeQueueIdx = 0
+    self.queue = shuffled
+    self.upNextCount = 0
+    UserDefaultsManager.queueActiveIdx = 0
+    self.setNowPlaying()
+  }
 
-    let queue = PlaybackService.shared.addToQueue(item: shuffledItem, isFromLocal: isFromLocal)
-    self.addToQueue(idx: 0, item: queue)
+  func retryCurrentTrack() {
+    guard hasNowPlaying() else { return }
+    failedSkipCount = 0
+    stallRetryCount = 0
+    isMediaFailed = false
+    isMediaLoading = true
+    setNowPlaying(playAudio: true)
   }
 
   func shuffleCurrentQueue() {
@@ -2210,12 +2232,23 @@ class PlayerViewModel: ObservableObject {
   }
 
   func prevSong() {
-    // TODO: handle experience saat album abis -> balik ke index 0 -> prevSong() -> expect nya i guess ke index .count?
+    // Regla estándar Apple Music / Spotify: si llevas > 3s, reinicia la canción actual.
+    let elapsed = CMTimeGetSeconds(player?.currentTime() ?? .zero)
+    if elapsed.isFinite && elapsed > 3.0 && !isLiveRadio {
+      self.seek(to: 0.0)
+      if !self.isPlaying {
+        self.play()
+      }
+      return
+    }
+
     self.upNextCount = 0
-    if self.activeQueueIdx != 0 {
+    if self.activeQueueIdx > 0 {
       if self.playbackMode != PlaybackMode.repeatOnce {
         self.activeQueueIdx = self.activeQueueIdx - 1
       }
+    } else if self.playbackMode == PlaybackMode.repeatAlbum && !self.queue.isEmpty {
+      self.activeQueueIdx = self.queue.count - 1
     } else {
       self.activeQueueIdx = 0
     }
@@ -2223,10 +2256,11 @@ class PlayerViewModel: ObservableObject {
     self.setNowPlaying()
   }
 
-  func nextSong() {
-    // FLO-3: debounce — DidPlayToEndTime + periodic observer race + CarPlay double-tap.
-    // All end-of-track paths funnel here; drop duplicate fires within 0.8s.
-    if let last = lastNextSongFire, Date().timeIntervalSince(last) < nextSongDebounce {
+  func nextSong(isUserInitiated: Bool = true) {
+    // FLO-3: debounce automático de 0.8s solo para eventos de fin de pista;
+    // toques manuales del usuario responden al instante (protección mínima de 0.12s).
+    let threshold = isUserInitiated ? 0.12 : nextSongDebounce
+    if let last = lastNextSongFire, Date().timeIntervalSince(last) < threshold {
       return
     }
     lastNextSongFire = Date()

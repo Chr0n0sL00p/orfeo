@@ -185,7 +185,7 @@ struct PlayerView: View {
       let topSafeInset = max(proxy.safeAreaInsets.top, windowTopSafeInset)
       let bottomSafeInset = proxy.safeAreaInsets.bottom
       let dragProgress = min(max(offset.height / max(size.height * 0.45, 1), 0), 1)
-      let cornerRadius: CGFloat = offset.height > 2 ? 28 : 0
+      let cornerRadius: CGFloat = min(28, dragProgress * 48)
       let imageSize: CGFloat = {
         guard size.width.isFinite, size.width > 0 else { return 0 }
         if horizontalSizeClass == .regular {
@@ -492,16 +492,32 @@ struct PlayerView: View {
 
           Button {
             OrfeoHaptics.light()
-            viewModel.isPlaying ? viewModel.pause() : viewModel.play()
+            if viewModel.isMediaFailed {
+              viewModel.retryCurrentTrack()
+            } else {
+              viewModel.isPlaying ? viewModel.pause() : viewModel.play()
+            }
           } label: {
-            Image(systemName: viewModel.isPlaying ? "pause.fill" : "play.fill")
-              .font(.system(size: 28, weight: .bold))
-              .foregroundColor(.black)
-              .frame(width: 66, height: 66)
-              .background(viewModel.isMediaLoading ? Color.white.opacity(0.6) : .white)
-              .clipShape(Circle())
-              .scaleEffect(viewModel.isPlaying ? 1.0 : 0.96)
-              .animation(.spring(response: 0.25, dampingFraction: 0.7), value: viewModel.isPlaying)
+            ZStack {
+              if viewModel.isMediaLoading {
+                ProgressView()
+                  .progressViewStyle(CircularProgressViewStyle(tint: .black))
+                  .scaleEffect(1.05)
+              } else if viewModel.isMediaFailed {
+                Image(systemName: "arrow.clockwise")
+                  .font(.system(size: 24, weight: .bold))
+                  .foregroundColor(.black)
+              } else {
+                Image(systemName: viewModel.isPlaying ? "pause.fill" : "play.fill")
+                  .font(.system(size: 28, weight: .bold))
+                  .foregroundColor(.black)
+              }
+            }
+            .frame(width: 66, height: 66)
+            .background(viewModel.isMediaFailed ? Color.orange : .white)
+            .clipShape(Circle())
+            .scaleEffect(viewModel.isPlaying ? 1.0 : 0.96)
+            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: viewModel.isPlaying)
           }
           .disabled(viewModel.isMediaLoading)
 
@@ -901,12 +917,12 @@ struct PlayerView: View {
     )
 
     let titleLabel = HStack(alignment: .center, spacing: 8) {
-      Text(songName)
-        .foregroundColor(.white)
-        .customFont(.title3)
-        .fontWeight(.bold)
-        .multilineTextAlignment(.leading)
-        .lineLimit(1)
+      OrfeoMarqueeText(
+        text: songName,
+        font: .system(size: 20, weight: .bold),
+        color: .white
+      )
+      .frame(height: 26)
 
       if ExplicitStatus(from: viewModel.nowPlaying.explicitStatus).isExplicit {
         ExplicitBadge(tint: .white.opacity(0.85))

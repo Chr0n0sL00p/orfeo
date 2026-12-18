@@ -21,14 +21,36 @@ struct AlbumsView: View {
       : viewModel.getAlbumCoverArt(id: album.id, albumCover: album.albumCover)
 
     VStack(alignment: .leading) {
-      GeometryReader { proxy in
-        OrfeoArtworkView(
-          pathOrUrl: coverPath,
-          size: max(60, proxy.size.width),
-          cornerRadius: 8
-        )
+      let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+      if let request = OrfeoImagePipelineConfigurator.makeRequest(
+        pathOrUrl: coverPath, pointSize: 180
+      ) {
+        LazyImage(request: request) { state in
+          if let image = state.image {
+            image
+              .resizable()
+              .aspectRatio(contentMode: .fill)
+          } else {
+            ZStack {
+              Color.white.opacity(0.06)
+              Image(systemName: "music.note")
+                .font(.system(size: 28, weight: .medium))
+                .foregroundColor(OrfeoTheme.gold.opacity(0.65))
+            }
+          }
+        }
+        .aspectRatio(1, contentMode: .fit)
+        .clipShape(shape)
+      } else {
+        ZStack {
+          Color.white.opacity(0.06)
+          Image(systemName: "music.note")
+            .font(.system(size: 28, weight: .medium))
+            .foregroundColor(OrfeoTheme.gold.opacity(0.65))
+        }
+        .aspectRatio(1, contentMode: .fit)
+        .clipShape(shape)
       }
-      .aspectRatio(1, contentMode: .fit)
 
       HStack(alignment: .center, spacing: 4) {
         Text(album.name)
@@ -103,36 +125,57 @@ struct AlbumsGridView: View {
             .padding(.top, 8)
         #endif
         ScrollView {
-          LazyVGrid(columns: columns, spacing: 10) {
-            ForEach(filteredAlbums) { album in
-              NavigationLink {
-                AlbumView(viewModel: albumViewModel)
-                  .environmentObject(downloadViewModel)
-                  .onAppear { albumViewModel.setActiveAlbum(album: album) }
-              } label: {
-                AlbumsView(viewModel: albumViewModel, album: album)
+          if albumViewModel.isLoading && filteredAlbums.isEmpty {
+            LazyVGrid(columns: columns, spacing: 14) {
+              ForEach(0..<8, id: \.self) { _ in
+                OrfeoSkeletonCard()
               }
-              .buttonStyle(.plain)
-              .contextMenu {
-                AlbumQueueMenu(player: playerViewModel, album: album)
-                Button {
-                  pins.toggle(album: album)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+          } else if filteredAlbums.isEmpty {
+            OrfeoEmptyStateView(
+              icon: "square.stack",
+              title: searchText.isEmpty ? "Sin álbumes" : "Sin resultados",
+              subtitle: searchText.isEmpty
+                ? "Desliza hacia abajo para sincronizar tu biblioteca de Odiseo."
+                : "No encontramos álbumes para \"\(searchText)\"."
+            )
+          } else {
+            LazyVGrid(columns: columns, spacing: 10) {
+              ForEach(filteredAlbums) { album in
+                NavigationLink {
+                  AlbumView(viewModel: albumViewModel)
+                    .environmentObject(downloadViewModel)
+                    .onAppear { albumViewModel.setActiveAlbum(album: album) }
                 } label: {
-                  Label(
-                    PinnedKind.album.toggleTitle(pinned: pins.isPinned(album: album)),
-                    systemImage: pins.isPinned(album: album) ? "pin.slash" : "pin")
+                  AlbumsView(viewModel: albumViewModel, album: album)
+                }
+                .buttonStyle(.plain)
+                .contextMenu {
+                  AlbumQueueMenu(player: playerViewModel, album: album)
+                  Button {
+                    pins.toggle(album: album)
+                  } label: {
+                    Label(
+                      PinnedKind.album.toggleTitle(pinned: pins.isPinned(album: album)),
+                      systemImage: pins.isPinned(album: album) ? "pin.slash" : "pin")
+                  }
                 }
               }
             }
+            .padding(.horizontal, 10)
+            .padding(.top, 8)
+            .playerBottomPadding(active: 90, inactive: 12)
           }
-          .padding(.horizontal, 10)
-          .padding(.top, 8)
-          .playerBottomPadding(active: 90, inactive: 12)
+        }
+        .refreshable {
+          albumViewModel.fetchAlbums()
         }
       }
-      .catalystAwareNavigationTitle("Albums")
+      .catalystAwareNavigationTitle("Álbumes")
       #if targetEnvironment(macCatalyst)
-        .catalystAwareSearch(text: $searchText, prompt: "Search")
+        .catalystAwareSearch(text: $searchText, prompt: "Buscar")
       #endif
       .onAppear { albumViewModel.fetchAlbums() }
     }

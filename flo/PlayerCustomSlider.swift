@@ -16,6 +16,9 @@ struct PlayerCustomSlider: View {
   var onSeekingProgressChanged: ((Double?) -> Void)? = nil
 
   @State private var tempValue: Double = 0.0
+  @State private var dragStartValue: Double = 0.0
+  @State private var dragStartX: CGFloat = 0.0
+  @State private var scrubbingPrecisionLabel: String? = nil
 
   var range: ClosedRange<Double>
   var onEnded: (Double) -> Void
@@ -50,6 +53,20 @@ struct PlayerCustomSlider: View {
           .shadow(color: .black.opacity(0.35), radius: 4, x: 0, y: 1)
           .offset(x: max(0, min(safeWidth - (isSeeking ? 15 : 10), normalized * safeWidth - (isSeeking ? 7.5 : 5))))
           .opacity(isMediaLoading ? 0 : (isSeeking ? 1 : 0.9))
+
+        if isSeeking, let precision = scrubbingPrecisionLabel {
+          Text(precision)
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundColor(.black)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Capsule().fill(accentColor))
+            .offset(
+              x: max(0, min(safeWidth - 78, normalized * safeWidth - 39)),
+              y: -24
+            )
+            .transition(.opacity)
+        }
       }
       .frame(height: 28)
       .contentShape(Rectangle())
@@ -57,43 +74,48 @@ struct PlayerCustomSlider: View {
       .gesture(
         DragGesture(minimumDistance: 0)
           .onChanged { gesture in
+            guard safeWidth > 0 else { return }
             if !self.isSeeking {
               OrfeoHaptics.light()
+              self.isSeeking = true
+              let rawStart = Double(gesture.startLocation.x / safeWidth)
+              if rawStart.isFinite {
+                let startVal = min(max(self.range.lowerBound + rawStart * span, self.range.lowerBound), self.range.upperBound)
+                self.dragStartValue = startVal
+                self.dragStartX = gesture.startLocation.x
+                self.tempValue = startVal
+              }
             }
-            self.isSeeking = true
-            guard safeWidth > 0 else { return }
-            let raw = Double(gesture.location.x / safeWidth)
-            guard raw.isFinite else { return }
-            let newValue = self.range.lowerBound + raw * span
-            let clamped = min(max(newValue, self.range.lowerBound), self.range.upperBound)
-            guard clamped.isFinite else { return }
-            self.tempValue = clamped
-            onSeekingProgressChanged?(clamped)
+            // Apple Music-style vertical precision scrubbing: drag finger away vertically for fine control
+            let verticalDist = abs(gesture.location.y - gesture.startLocation.y)
+            let factor: Double
+            if verticalDist > 95 {
+              factor = 0.25
+              scrubbingPrecisionLabel = "Preciso ¼x"
+            } else if verticalDist > 48 {
+              factor = 0.5
+              scrubbingPrecisionLabel = "Fino ½x"
+            } else {
+              factor = 1.0
+              scrubbingPrecisionLabel = nil
+            }
+            let deltaX = Double(gesture.location.x - dragStartX)
+            let deltaVal = (deltaX / Double(safeWidth)) * span * factor
+            let newValue = dragStartValue + deltaVal
+            let clampedVal = min(max(newValue, self.range.lowerBound), self.range.upperBound)
+            guard clampedVal.isFinite else { return }
+            self.tempValue = clampedVal
+            onSeekingProgressChanged?(clampedVal)
           }
-          .onEnded { gesture in
-            guard safeWidth > 0 else {
-              self.isSeeking = false
-              onSeekingProgressChanged?(nil)
-              return
-            }
-            let raw = Double(gesture.location.x / safeWidth)
-            guard raw.isFinite else {
-              self.isSeeking = false
-              onSeekingProgressChanged?(nil)
-              return
-            }
-            var newValue = self.range.lowerBound + raw * span
-            newValue = min(max(newValue, self.range.lowerBound), self.range.upperBound)
-            guard newValue.isFinite else {
-              self.isSeeking = false
-              onSeekingProgressChanged?(nil)
-              return
-            }
-            self.value = newValue
+          .onEnded { _ in
+            let finalValue = min(max(self.tempValue, self.range.lowerBound), self.range.upperBound)
+            self.scrubbingPrecisionLabel = nil
             self.isSeeking = false
             onSeekingProgressChanged?(nil)
+            guard finalValue.isFinite else { return }
+            self.value = finalValue
             OrfeoHaptics.selection()
-            onEnded(newValue)
+            onEnded(finalValue)
           }
       )
     }
