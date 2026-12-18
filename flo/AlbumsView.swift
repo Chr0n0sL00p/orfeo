@@ -78,6 +78,8 @@ struct AlbumsView: View {
     }
     .padding()
     .padding(.bottom, 12)
+    .contentShape(Rectangle())
+    .clipped()
   }
 }
 

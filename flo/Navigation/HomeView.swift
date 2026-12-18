@@ -144,9 +144,10 @@ struct HomeView: View {
 
       Spacer(minLength: 4)
     }
-    .frame(height: 52)
+    .frame(maxWidth: .infinity, minHeight: 52, maxHeight: 52, alignment: .leading)
     .background(surface)
     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+    .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     .overlay(
       RoundedRectangle(cornerRadius: 8, style: .continuous)
         .stroke(Color.white.opacity(0.06), lineWidth: 0.8)
@@ -469,85 +470,117 @@ struct HomeView: View {
         .padding(.horizontal, 16)
         .padding(.top, 8)
 
-        // Spotify Compact 2-Column Quick Access Grid
-        LazyVGrid(
-          columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
-          spacing: 8
-        ) {
-          NavigationLink {
-            LikedSongsView()
-              .environmentObject(albumViewModel)
-              .environmentObject(downloadViewModel)
-          } label: {
-            compactQuickCard(
-              title: "Tus Me Gusta",
-              artworkPath: nil,
-              icon: "heart.fill",
-              accent: accent,
-              surface: surface
-            )
-          }
-          .buttonStyle(.plain)
-
-          Button {
-            playShuffleAll()
-          } label: {
-            compactQuickCard(
-              title: "Mix Aleatorio",
-              artworkPath: nil,
-              icon: "shuffle",
-              accent: accent,
-              surface: surface
-            )
-          }
-          .buttonStyle(.plain)
-          .disabled(albumViewModel.songs.isEmpty)
-
-          NavigationLink {
-            SongsView()
-              .environmentObject(albumViewModel)
-              .environmentObject(downloadViewModel)
-          } label: {
-            compactQuickCard(
-              title: albumViewModel.songs.isEmpty ? "Canciones" : "Canciones (\(albumViewModel.songs.count))",
-              artworkPath: nil,
-              icon: "music.note",
-              accent: accent,
-              surface: surface
-            )
-          }
-          .buttonStyle(.plain)
-
-          NavigationLink {
-            PlaylistView()
-              .environmentObject(albumViewModel)
-              .environmentObject(downloadViewModel)
-          } label: {
-            compactQuickCard(
-              title: "Playlists",
-              artworkPath: nil,
-              icon: "music.note.list",
-              accent: accent,
-              surface: surface
-            )
-          }
-          .buttonStyle(.plain)
-
-          ForEach(albumViewModel.recentlyPlayedAlbums.prefix(4), id: \.id) { album in
+        // Spotify Compact 2-Column Quick Access Grid (non-lazy HStack rows prevent iOS ScrollView+.refreshable LazyVGrid hit-test shift)
+        VStack(spacing: 8) {
+          HStack(spacing: 8) {
             NavigationLink {
-              AlbumView(viewModel: albumViewModel)
+              LikedSongsView()
+                .environmentObject(albumViewModel)
                 .environmentObject(downloadViewModel)
-                .onAppear { albumViewModel.setActiveAlbum(album: album) }
             } label: {
               compactQuickCard(
-                title: album.name,
-                artworkPath: albumViewModel.getAlbumCoverArt(id: album.id, albumCover: album.albumCover),
-                icon: "square.stack",
+                title: "Tus Me Gusta",
+                artworkPath: nil,
+                icon: "heart.fill",
                 accent: accent,
                 surface: surface
               )
             }
             .buttonStyle(.plain)
+            .frame(maxWidth: .infinity)
+
+            Button {
+              playShuffleAll()
+            } label: {
+              compactQuickCard(
+                title: "Mix Aleatorio",
+                artworkPath: nil,
+                icon: "shuffle",
+                accent: accent,
+                surface: surface
+              )
+            }
+            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity)
+            .disabled(albumViewModel.songs.isEmpty)
+          }
+
+          HStack(spacing: 8) {
+            NavigationLink {
+              SongsView()
+                .environmentObject(albumViewModel)
+                .environmentObject(downloadViewModel)
+            } label: {
+              compactQuickCard(
+                title: albumViewModel.songs.isEmpty ? "Canciones" : "Canciones (\(albumViewModel.songs.count))",
+                artworkPath: nil,
+                icon: "music.note",
+                accent: accent,
+                surface: surface
+              )
+            }
+            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity)
+
+            NavigationLink {
+              PlaylistView()
+                .environmentObject(albumViewModel)
+                .environmentObject(downloadViewModel)
+            } label: {
+              compactQuickCard(
+                title: "Playlists",
+                artworkPath: nil,
+                icon: "music.note.list",
+                accent: accent,
+                surface: surface
+              )
+            }
+            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity)
+          }
+
+          let recentQuick = Array(albumViewModel.recentlyPlayedAlbums.prefix(4))
+          ForEach(Array(stride(from: 0, to: recentQuick.count, by: 2)), id: \.self) { rowStart in
+            HStack(spacing: 8) {
+              let leftAlbum = recentQuick[rowStart]
+              NavigationLink {
+                AlbumView(viewModel: albumViewModel)
+                  .environmentObject(downloadViewModel)
+                  .onAppear { albumViewModel.setActiveAlbum(album: leftAlbum) }
+              } label: {
+                compactQuickCard(
+                  title: leftAlbum.name,
+                  artworkPath: albumViewModel.getAlbumCoverArt(id: leftAlbum.id, albumCover: leftAlbum.albumCover),
+                  icon: "square.stack",
+                  accent: accent,
+                  surface: surface
+                )
+              }
+              .buttonStyle(.plain)
+              .frame(maxWidth: .infinity)
+
+              if rowStart + 1 < recentQuick.count {
+                let rightAlbum = recentQuick[rowStart + 1]
+                NavigationLink {
+                  AlbumView(viewModel: albumViewModel)
+                    .environmentObject(downloadViewModel)
+                    .onAppear { albumViewModel.setActiveAlbum(album: rightAlbum) }
+                } label: {
+                  compactQuickCard(
+                    title: rightAlbum.name,
+                    artworkPath: albumViewModel.getAlbumCoverArt(id: rightAlbum.id, albumCover: rightAlbum.albumCover),
+                    icon: "square.stack",
+                    accent: accent,
+                    surface: surface
+                  )
+                }
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity)
+              } else {
+                Color.clear
+                  .frame(maxWidth: .infinity, minHeight: 52, maxHeight: 52)
+              }
+            }
           }
         }
         .padding(.horizontal, 16)
@@ -698,6 +731,8 @@ struct HomeView: View {
       }
       #if targetEnvironment(macCatalyst)
         .catalystAwareNavigationTitle("Home")
+      #else
+        .toolbar(.hidden, for: .navigationBar)
       #endif
     }
   }
