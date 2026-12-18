@@ -97,6 +97,7 @@ struct AlbumsGridView: View {
   private let playerViewModel = PlayerViewModel.shared
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
   @State private var searchText = ""
+  @AppStorage(UserDefaultsKeys.orfeoBackgroundStyle) private var backgroundStyle = "obsidian"
 
   private var columns: [GridItem] {
     if horizontalSizeClass == .regular {
@@ -175,6 +176,7 @@ struct AlbumsGridView: View {
           albumViewModel.fetchAlbums()
         }
       }
+      .background(OrfeoThemeBackgroundView(style: backgroundStyle))
       .catalystAwareNavigationTitle("Álbumes")
       #if targetEnvironment(macCatalyst)
         .catalystAwareSearch(text: $searchText, prompt: "Buscar")

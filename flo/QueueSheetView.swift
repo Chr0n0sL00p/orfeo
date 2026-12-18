@@ -194,7 +194,7 @@ struct QueueView: View {
         .padding(.bottom, max(bottomSafeInset, 12))
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background(OrfeoTheme.backgroundColor(for: backgroundStyle).ignoresSafeArea())
+    .background(OrfeoThemeBackgroundView(style: backgroundStyle))
     .alert("¿Vaciar cola?", isPresented: $showClearConfirm) {
       Button("Cancelar", role: .cancel) {}
       Button("Vaciar cola", role: .destructive) {

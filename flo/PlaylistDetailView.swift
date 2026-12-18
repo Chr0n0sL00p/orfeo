@@ -29,6 +29,7 @@ struct PlaylistDetailView: View {
   private let playerViewModel = PlayerViewModel.shared
   @StateObject private var trackObserver = NowPlayingTrackObserver()
   @AppStorage(UserDefaultsKeys.orfeoAccentPreset) private var accentPreset = "gold"
+  @AppStorage(UserDefaultsKeys.orfeoBackgroundStyle) private var backgroundStyle = "obsidian"
 
   @State private var showDownloadSheet: Bool = false
   @State private var showDeleteAlbumAlert: Bool = false
@@ -316,5 +317,6 @@ struct PlaylistDetailView: View {
       }
       .playerBottomPadding(active: 100, inactive: 12)
     }
+    .background(OrfeoThemeBackgroundView(style: backgroundStyle))
   }
 }

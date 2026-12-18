@@ -408,7 +408,7 @@ struct DownloadsView: View {
           .padding(.top, 10)
           .playerBottomPadding(active: 100, inactive: 0)
         }
-        .background(OrfeoTheme.backgroundColor(for: backgroundStyle).ignoresSafeArea())
+        .background(OrfeoThemeBackgroundView(style: backgroundStyle))
         .catalystAwareNavigationTitle("Descargas")
         #if targetEnvironment(macCatalyst)
           .catalystAwareSearch(text: $searchAlbum, prompt: "Buscar")
@@ -427,7 +427,7 @@ struct DownloadsView: View {
           DownloadQueueView().environmentObject(downloadViewModel)
         }
       }
-      .background(OrfeoTheme.backgroundColor(for: backgroundStyle).ignoresSafeArea())
+      .background(OrfeoThemeBackgroundView(style: backgroundStyle))
     }
   }
 

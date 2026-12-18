@@ -277,9 +277,98 @@ struct PreferencesView: View {
             })
         }
 
-        Section(header: Text("Apariencia y Personalización · Orfeo")) {
+        Section(header: Text("Apariencia y Temas · Orfeo")) {
+          // Galería visual de temas completos (1 toque aplica fondo + acento)
+          VStack(alignment: .leading, spacing: 10) {
+            Text("Temas completos")
+              .font(.caption.weight(.semibold))
+              .foregroundColor(.secondary)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+              HStack(spacing: 10) {
+                ForEach(OrfeoTheme.curatedPresets) { theme in
+                  let isSelected = (orfeoBackgroundStyle == theme.backgroundStyle && orfeoAccentPreset == theme.accentPreset)
+                  Button {
+                    OrfeoHaptics.selection()
+                    orfeoBackgroundStyle = theme.backgroundStyle
+                    orfeoAccentPreset = theme.accentPreset
+                    OrfeoTheme.applyGlobalBarAppearance(
+                      accentPreset: theme.accentPreset,
+                      backgroundStyle: theme.backgroundStyle
+                    )
+                    OrfeoToastCenter.shared.show("Tema aplicado: \(theme.name)", icon: "paintpalette.fill")
+                  } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                      ZStack(alignment: .bottomTrailing) {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                          .fill(theme.previewBg)
+                          .frame(width: 98, height: 56)
+                          .overlay(
+                            LinearGradient(
+                              colors: [theme.previewAccent.opacity(0.32), theme.previewSecondary.opacity(0.22), .clear],
+                              startPoint: .topLeading,
+                              endPoint: .bottomTrailing
+                            )
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                          )
+                          .overlay(
+                            VStack(alignment: .leading, spacing: 4) {
+                              RoundedRectangle(cornerRadius: 3)
+                                .fill(theme.previewSurface)
+                                .frame(width: 62, height: 10)
+                              HStack(spacing: 4) {
+                                Circle().fill(theme.previewAccent).frame(width: 10, height: 10)
+                                Circle().fill(theme.previewSecondary).frame(width: 10, height: 10)
+                                RoundedRectangle(cornerRadius: 3)
+                                  .fill(theme.previewSurface)
+                                  .frame(width: 34, height: 8)
+                              }
+                            }
+                            .padding(8),
+                            alignment: .topLeading
+                          )
+
+                        if isSelected {
+                          Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundColor(theme.previewAccent)
+                            .padding(5)
+                        }
+                      }
+                      .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                          .stroke(isSelected ? theme.previewAccent : Color.white.opacity(0.12), lineWidth: isSelected ? 2 : 0.8)
+                      )
+
+                      Text(theme.name)
+                        .font(.caption.weight(.bold))
+                        .foregroundColor(.primary)
+                        .lineLimit(1)
+                      Text(theme.subtitle)
+                        .font(.system(size: 10))
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                    }
+                    .frame(width: 98, alignment: .leading)
+                  }
+                  .buttonStyle(.plain)
+                }
+              }
+              .padding(.vertical, 4)
+            }
+          }
+
           Picker(selection: $orfeoAccentPreset) {
             Text("Oro Renacentista").tag("gold")
+            Text("Dracula Púrpura").tag("draculaPurple")
+            Text("Dracula Rosa").tag("draculaPink")
+            Text("Cyberpunk Cian").tag("cyberCyan")
+            Text("Cyberpunk Rosa Neón").tag("cyberPink")
+            Text("Tokyo Azul").tag("tokyoBlue")
+            Text("Catppuccin Lavanda").tag("mochaMauve")
+            Text("Nord Hielo").tag("nordFrost")
+            Text("Everforest Salvia").tag("sageGreen")
+            Text("Rosé Pine").tag("roseGold")
             Text("Marfil Puro").tag("ivory")
             Text("Carmesí").tag("crimson")
             Text("Esmeralda").tag("emerald")
@@ -289,6 +378,13 @@ struct PreferencesView: View {
           }
 
           Picker(selection: $orfeoBackgroundStyle) {
+            Text("Dracula").tag("dracula")
+            Text("Cyberpunk (Wallpaper)").tag("cyberpunk")
+            Text("Tokyo Night").tag("tokyoNight")
+            Text("Catppuccin Mocha").tag("catppuccin")
+            Text("Nord Aurora").tag("nord")
+            Text("Everforest Bosque").tag("everforest")
+            Text("Rosé Pine").tag("rosePine")
             Text("Obsidiana OLED").tag("obsidian")
             Text("Negro Puro").tag("pureBlack")
             Text("Grafito").tag("graphite")

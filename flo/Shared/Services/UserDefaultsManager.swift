@@ -284,8 +284,123 @@ extension UserDefaultsKeys {
   static let orfeoBufferSeconds = "orfeoBufferSeconds"
 }
 
+struct OrfeoThemePreset: Identifiable {
+  let id: String
+  let name: String
+  let subtitle: String
+  let backgroundStyle: String
+  let accentPreset: String
+  let previewBg: Color
+  let previewSurface: Color
+  let previewAccent: Color
+  let previewSecondary: Color
+}
+
 enum OrfeoTheme {
   static let gold = Color(red: 0.898, green: 0.765, blue: 0.482)
+
+  /// Complete curated themes (1 tap sets both background & matching accent).
+  static let curatedPresets: [OrfeoThemePreset] = [
+    OrfeoThemePreset(
+      id: "dracula",
+      name: "Dracula",
+      subtitle: "Clásico vampírico",
+      backgroundStyle: "dracula",
+      accentPreset: "draculaPurple",
+      previewBg: Color(red: 0.157, green: 0.165, blue: 0.212),
+      previewSurface: Color(red: 0.220, green: 0.231, blue: 0.298),
+      previewAccent: Color(red: 0.741, green: 0.576, blue: 0.976),
+      previewSecondary: Color(red: 1.0, green: 0.475, blue: 0.776)
+    ),
+    OrfeoThemePreset(
+      id: "cyberpunk",
+      name: "Cyberpunk",
+      subtitle: "Neón rosa & cian",
+      backgroundStyle: "cyberpunk",
+      accentPreset: "cyberCyan",
+      previewBg: Color(red: 0.055, green: 0.075, blue: 0.135),
+      previewSurface: Color(red: 0.095, green: 0.125, blue: 0.215),
+      previewAccent: Color(red: 0.243, green: 0.784, blue: 0.910),
+      previewSecondary: Color(red: 1.0, green: 0.345, blue: 0.651)
+    ),
+    OrfeoThemePreset(
+      id: "tokyoNight",
+      name: "Tokyo Night",
+      subtitle: "Azul nocturno",
+      backgroundStyle: "tokyoNight",
+      accentPreset: "tokyoBlue",
+      previewBg: Color(red: 0.102, green: 0.106, blue: 0.149),
+      previewSurface: Color(red: 0.141, green: 0.157, blue: 0.231),
+      previewAccent: Color(red: 0.478, green: 0.635, blue: 0.969),
+      previewSecondary: Color(red: 0.733, green: 0.604, blue: 0.969)
+    ),
+    OrfeoThemePreset(
+      id: "catppuccin",
+      name: "Catppuccin",
+      subtitle: "Mocha pastel",
+      backgroundStyle: "catppuccin",
+      accentPreset: "mochaMauve",
+      previewBg: Color(red: 0.118, green: 0.118, blue: 0.180),
+      previewSurface: Color(red: 0.180, green: 0.184, blue: 0.267),
+      previewAccent: Color(red: 0.796, green: 0.651, blue: 0.969),
+      previewSecondary: Color(red: 0.961, green: 0.761, blue: 0.906)
+    ),
+    OrfeoThemePreset(
+      id: "nord",
+      name: "Nord Aurora",
+      subtitle: "Ártico limpio",
+      backgroundStyle: "nord",
+      accentPreset: "nordFrost",
+      previewBg: Color(red: 0.180, green: 0.204, blue: 0.251),
+      previewSurface: Color(red: 0.231, green: 0.259, blue: 0.322),
+      previewAccent: Color(red: 0.533, green: 0.753, blue: 0.816),
+      previewSecondary: Color(red: 0.639, green: 0.745, blue: 0.549)
+    ),
+    OrfeoThemePreset(
+      id: "everforest",
+      name: "Everforest",
+      subtitle: "Bosque salvia",
+      backgroundStyle: "everforest",
+      accentPreset: "sageGreen",
+      previewBg: Color(red: 0.114, green: 0.145, blue: 0.133),
+      previewSurface: Color(red: 0.165, green: 0.204, blue: 0.184),
+      previewAccent: Color(red: 0.655, green: 0.753, blue: 0.502),
+      previewSecondary: Color(red: 0.859, green: 0.737, blue: 0.498)
+    ),
+    OrfeoThemePreset(
+      id: "rosePine",
+      name: "Rosé Pine",
+      subtitle: "Ciruela & rosa",
+      backgroundStyle: "rosePine",
+      accentPreset: "roseGold",
+      previewBg: Color(red: 0.098, green: 0.090, blue: 0.141),
+      previewSurface: Color(red: 0.149, green: 0.137, blue: 0.227),
+      previewAccent: Color(red: 0.922, green: 0.737, blue: 0.729),
+      previewSecondary: Color(red: 0.922, green: 0.435, blue: 0.573)
+    ),
+    OrfeoThemePreset(
+      id: "obsidian",
+      name: "Obsidiana",
+      subtitle: "Orfeo clásico",
+      backgroundStyle: "obsidian",
+      accentPreset: "gold",
+      previewBg: Color(red: 0.027, green: 0.027, blue: 0.035),
+      previewSurface: Color(red: 0.086, green: 0.080, blue: 0.094),
+      previewAccent: Color(red: 0.898, green: 0.765, blue: 0.482),
+      previewSecondary: Color(red: 0.96, green: 0.94, blue: 0.89)
+    ),
+    OrfeoThemePreset(
+      id: "pureBlack",
+      name: "OLED Puro",
+      subtitle: "Negro absoluto",
+      backgroundStyle: "pureBlack",
+      accentPreset: "crimson",
+      previewBg: Color.black,
+      previewSurface: Color(red: 0.075, green: 0.075, blue: 0.085),
+      previewAccent: Color(red: 0.89, green: 0.31, blue: 0.35),
+      previewSecondary: Color.white
+    ),
+  ]
 
   static func accentColor(for preset: String) -> Color {
     switch preset {
@@ -297,6 +412,24 @@ enum OrfeoTheme {
       return Color(red: 0.25, green: 0.78, blue: 0.56)
     case "sapphire":
       return Color(red: 0.36, green: 0.68, blue: 0.97)
+    case "draculaPurple":
+      return Color(red: 0.741, green: 0.576, blue: 0.976)  // #BD93F9
+    case "draculaPink":
+      return Color(red: 1.0, green: 0.475, blue: 0.776)    // #FF79C6
+    case "cyberCyan":
+      return Color(red: 0.243, green: 0.784, blue: 0.910)  // #3EC8E8
+    case "cyberPink":
+      return Color(red: 1.0, green: 0.345, blue: 0.651)    // #FF58A6
+    case "tokyoBlue":
+      return Color(red: 0.478, green: 0.635, blue: 0.969)  // #7AA2F7
+    case "mochaMauve":
+      return Color(red: 0.796, green: 0.651, blue: 0.969)  // #CBA6F7
+    case "nordFrost":
+      return Color(red: 0.533, green: 0.753, blue: 0.816)  // #88C0D0
+    case "sageGreen":
+      return Color(red: 0.655, green: 0.753, blue: 0.502)  // #A7C080
+    case "roseGold":
+      return Color(red: 0.922, green: 0.737, blue: 0.729)  // #EBBCBA
     default:  // "gold" — Oro Renacentista
       return Color(red: 0.898, green: 0.765, blue: 0.482)
     }
@@ -308,6 +441,20 @@ enum OrfeoTheme {
       return Color.black
     case "graphite":
       return Color(red: 0.067, green: 0.075, blue: 0.094)
+    case "dracula":
+      return Color(red: 0.157, green: 0.165, blue: 0.212)  // #282A36
+    case "cyberpunk":
+      return Color(red: 0.047, green: 0.063, blue: 0.118)  // #0C101E
+    case "tokyoNight":
+      return Color(red: 0.102, green: 0.106, blue: 0.149)  // #1A1B26
+    case "catppuccin":
+      return Color(red: 0.118, green: 0.118, blue: 0.180)  // #1E1E2E
+    case "nord":
+      return Color(red: 0.180, green: 0.204, blue: 0.251)  // #2E3440
+    case "everforest":
+      return Color(red: 0.114, green: 0.145, blue: 0.133)  // #1D2522
+    case "rosePine":
+      return Color(red: 0.098, green: 0.090, blue: 0.141)  // #191724
     default:  // "obsidian"
       return Color(red: 0.027, green: 0.027, blue: 0.035)
     }
@@ -319,6 +466,20 @@ enum OrfeoTheme {
       return Color(red: 0.075, green: 0.075, blue: 0.085)
     case "graphite":
       return Color(red: 0.11, green: 0.12, blue: 0.15)
+    case "dracula":
+      return Color(red: 0.220, green: 0.231, blue: 0.298)  // #383B4C
+    case "cyberpunk":
+      return Color(red: 0.082, green: 0.110, blue: 0.192).opacity(0.84)
+    case "tokyoNight":
+      return Color(red: 0.141, green: 0.157, blue: 0.231)  // #24283B
+    case "catppuccin":
+      return Color(red: 0.180, green: 0.184, blue: 0.267)  // #2E2F44
+    case "nord":
+      return Color(red: 0.231, green: 0.259, blue: 0.322)  // #3B4252
+    case "everforest":
+      return Color(red: 0.165, green: 0.204, blue: 0.184)  // #2A342F
+    case "rosePine":
+      return Color(red: 0.149, green: 0.137, blue: 0.227)  // #26233A
     default:  // "obsidian"
       return Color(red: 0.086, green: 0.080, blue: 0.094)
     }
@@ -335,6 +496,24 @@ enum OrfeoTheme {
       return UIColor(red: 0.25, green: 0.78, blue: 0.56, alpha: 1.0)
     case "sapphire":
       return UIColor(red: 0.36, green: 0.68, blue: 0.97, alpha: 1.0)
+    case "draculaPurple":
+      return UIColor(red: 0.741, green: 0.576, blue: 0.976, alpha: 1.0)
+    case "draculaPink":
+      return UIColor(red: 1.0, green: 0.475, blue: 0.776, alpha: 1.0)
+    case "cyberCyan":
+      return UIColor(red: 0.243, green: 0.784, blue: 0.910, alpha: 1.0)
+    case "cyberPink":
+      return UIColor(red: 1.0, green: 0.345, blue: 0.651, alpha: 1.0)
+    case "tokyoBlue":
+      return UIColor(red: 0.478, green: 0.635, blue: 0.969, alpha: 1.0)
+    case "mochaMauve":
+      return UIColor(red: 0.796, green: 0.651, blue: 0.969, alpha: 1.0)
+    case "nordFrost":
+      return UIColor(red: 0.533, green: 0.753, blue: 0.816, alpha: 1.0)
+    case "sageGreen":
+      return UIColor(red: 0.655, green: 0.753, blue: 0.502, alpha: 1.0)
+    case "roseGold":
+      return UIColor(red: 0.922, green: 0.737, blue: 0.729, alpha: 1.0)
     default:
       return UIColor(red: 0.898, green: 0.765, blue: 0.482, alpha: 1.0)
     }
@@ -349,6 +528,13 @@ enum OrfeoTheme {
       switch bg {
       case "pureBlack": return UIColor(red: 0.03, green: 0.03, blue: 0.035, alpha: 0.97)
       case "graphite": return UIColor(red: 0.08, green: 0.09, blue: 0.115, alpha: 0.97)
+      case "dracula": return UIColor(red: 0.133, green: 0.141, blue: 0.184, alpha: 0.97)
+      case "cyberpunk": return UIColor(red: 0.045, green: 0.062, blue: 0.118, alpha: 0.95)
+      case "tokyoNight": return UIColor(red: 0.086, green: 0.090, blue: 0.133, alpha: 0.97)
+      case "catppuccin": return UIColor(red: 0.094, green: 0.094, blue: 0.145, alpha: 0.97)
+      case "nord": return UIColor(red: 0.153, green: 0.176, blue: 0.220, alpha: 0.97)
+      case "everforest": return UIColor(red: 0.094, green: 0.122, blue: 0.110, alpha: 0.97)
+      case "rosePine": return UIColor(red: 0.086, green: 0.078, blue: 0.125, alpha: 0.97)
       default: return UIColor(red: 0.055, green: 0.051, blue: 0.062, alpha: 0.97)
       }
     }()
@@ -388,6 +574,73 @@ enum OrfeoTheme {
     UINavigationBar.appearance().tintColor = accent
   }
   #endif
+}
+
+/// Rich full-screen theme background: renders custom Cyberpunk artwork for "cyberpunk",
+/// signature ambient glows for Dracula / Tokyo Night / Catppuccin / Nord / Everforest / Rosé Pine,
+/// and clean solid dark OLED for Obsidian / Pure Black / Graphite.
+struct OrfeoThemeBackgroundView: View {
+  let style: String
+
+  var body: some View {
+    ZStack {
+      OrfeoTheme.backgroundColor(for: style)
+
+      if style == "cyberpunk" {
+        GeometryReader { geo in
+          Image("CyberpunkBg")
+            .resizable()
+            .aspectRatio(contentMode: .fill)
+            .frame(width: geo.size.width, height: geo.size.height)
+            .clipped()
+            .opacity(0.46)
+        }
+        LinearGradient(
+          colors: [
+            Color(red: 0.047, green: 0.063, blue: 0.118).opacity(0.32),
+            Color(red: 0.047, green: 0.063, blue: 0.118).opacity(0.76),
+            Color(red: 0.047, green: 0.063, blue: 0.118).opacity(0.94),
+          ],
+          startPoint: .top,
+          endPoint: .bottom
+        )
+      } else if let glow = ambientGlowColors(for: style) {
+        RadialGradient(
+          colors: [glow.primary.opacity(0.22), Color.clear],
+          center: .topLeading,
+          startRadius: 10,
+          endRadius: 340
+        )
+        RadialGradient(
+          colors: [glow.secondary.opacity(0.16), Color.clear],
+          center: .topTrailing,
+          startRadius: 10,
+          endRadius: 320
+        )
+      }
+    }
+    .ignoresSafeArea()
+    .allowsHitTesting(false)
+  }
+
+  private func ambientGlowColors(for style: String) -> (primary: Color, secondary: Color)? {
+    switch style {
+    case "dracula":
+      return (Color(red: 0.741, green: 0.576, blue: 0.976), Color(red: 1.0, green: 0.475, blue: 0.776))
+    case "tokyoNight":
+      return (Color(red: 0.478, green: 0.635, blue: 0.969), Color(red: 0.733, green: 0.604, blue: 0.969))
+    case "catppuccin":
+      return (Color(red: 0.796, green: 0.651, blue: 0.969), Color(red: 0.961, green: 0.761, blue: 0.906))
+    case "nord":
+      return (Color(red: 0.533, green: 0.753, blue: 0.816), Color(red: 0.639, green: 0.745, blue: 0.549))
+    case "everforest":
+      return (Color(red: 0.655, green: 0.753, blue: 0.502), Color(red: 0.859, green: 0.737, blue: 0.498))
+    case "rosePine":
+      return (Color(red: 0.922, green: 0.737, blue: 0.729), Color(red: 0.922, green: 0.435, blue: 0.573))
+    default:
+      return nil
+    }
+  }
 }
 
 extension UserDefaultsManager {

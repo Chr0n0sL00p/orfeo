@@ -448,7 +448,7 @@ struct SongsView: View {
       }
       .catalystAwareSearch(text: $searchSong, prompt: "Buscar canción, artista o álbum")
     }
-    .background(OrfeoTheme.backgroundColor(for: backgroundStyle).ignoresSafeArea())
+    .background(OrfeoThemeBackgroundView(style: backgroundStyle))
     .alert("Nueva Playlist", isPresented: Binding(
       get: { songForNewPlaylist != nil },
       set: { if !$0 { songForNewPlaylist = nil } }

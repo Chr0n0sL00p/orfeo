@@ -187,6 +187,7 @@ struct AlbumView: View {
 
       }.playerBottomPadding(active: 100, inactive: 10)
     }
+    .background(OrfeoThemeBackgroundView(style: backgroundStyle))
     .refreshable {
       viewModel.setActiveAlbum(album: viewModel.album)
     }

@@ -667,7 +667,7 @@ struct HomeView: View {
       }
       .playerBottomPadding(active: 120, inactive: 24)
     }
-    .background(OrfeoTheme.backgroundColor(for: backgroundStyle).ignoresSafeArea())
+    .background(OrfeoThemeBackgroundView(style: backgroundStyle))
     .onAppear {
       if viewModel.isLoggedIn {
         albumViewModel.fetchRecentlyPlayedAlbums()

@@ -13,6 +13,7 @@ struct LikedSongsView: View {
   private let playerViewModel = PlayerViewModel.shared
   @StateObject private var trackObserver = NowPlayingTrackObserver()
   @AppStorage(UserDefaultsKeys.orfeoAccentPreset) private var accentPreset = "gold"
+  @AppStorage(UserDefaultsKeys.orfeoBackgroundStyle) private var backgroundStyle = "obsidian"
 
   enum LikedSortOrder: String, CaseIterable, Identifiable {
     case original = "Recientes"
@@ -238,6 +239,7 @@ struct LikedSongsView: View {
       .catalystAwareNavigationTitle("Tus me gusta")
       .catalystAwareSearch(text: $searchText, prompt: "Buscar favoritas")
     }
+    .background(OrfeoThemeBackgroundView(style: backgroundStyle))
     .refreshable {
       viewModel.fetchStarredSongs()
     }

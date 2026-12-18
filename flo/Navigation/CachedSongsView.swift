@@ -210,7 +210,7 @@ struct CachedSongsView: View {
         .playerBottomPadding(active: 100, inactive: 0)
       }
     }
-    .background(OrfeoTheme.backgroundColor(for: backgroundStyle).ignoresSafeArea())
+    .background(OrfeoThemeBackgroundView(style: backgroundStyle))
     .navigationTitle(title)
   }
 }

@@ -2106,7 +2106,7 @@ struct LibrarySearchTabView: View {
         .playerBottomPadding(active: 95, inactive: 16)
       }
     }
-    .background(OrfeoTheme.backgroundColor(for: backgroundStyle).ignoresSafeArea())
+    .background(OrfeoThemeBackgroundView(style: backgroundStyle))
     .catalystAwareSearch(text: $searchText, prompt: "Canciones, álbumes, artistas...")
     .catalystAwareNavigationTitle("Buscar")
     .navigationDestination(for: Genre.self) { genre in
