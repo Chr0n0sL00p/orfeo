@@ -14,14 +14,33 @@ struct LikedSongsView: View {
   @StateObject private var trackObserver = NowPlayingTrackObserver()
   @AppStorage(UserDefaultsKeys.orfeoAccentPreset) private var accentPreset = "gold"
 
+  enum LikedSortOrder: String, CaseIterable, Identifiable {
+    case original = "Recientes"
+    case title = "A–Z"
+    case artist = "Artista"
+    var id: String { rawValue }
+  }
+
   @State private var searchText = ""
   @State private var downloadedIds: Set<String> = []
+  @State private var onlyDownloaded = false
+  @State private var sortOrder: LikedSortOrder = .original
 
   private var filteredSongs: [Song] {
-    if searchText.isEmpty { return viewModel.starredSongs }
-    return viewModel.starredSongs.filter { song in
-      song.title.localizedCaseInsensitiveContains(searchText)
-        || song.artist.localizedCaseInsensitiveContains(searchText)
+    var list = viewModel.starredSongs
+    if onlyDownloaded {
+      list = list.filter { downloadedIds.contains($0.id) }
+    }
+    if !searchText.isEmpty {
+      list = list.filter { song in
+        song.title.localizedCaseInsensitiveContains(searchText)
+          || song.artist.localizedCaseInsensitiveContains(searchText)
+      }
+    }
+    switch sortOrder {
+    case .original: return list
+    case .title: return list.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+    case .artist: return list.sorted { $0.artist.localizedCaseInsensitiveCompare($1.artist) == .orderedAscending }
     }
   }
 
@@ -61,6 +80,73 @@ struct LikedSongsView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
             .buttonStyle(.plain)
+
+            Button {
+              let missing = filteredSongs.filter { !downloadedIds.contains($0.id) }
+              if missing.isEmpty {
+                OrfeoToastCenter.shared.show("Todas tus favoritas ya están descargadas", icon: "checkmark.circle.fill")
+              } else {
+                downloadViewModel.addBatchItems(songs: missing)
+                OrfeoHaptics.success()
+                OrfeoToastCenter.shared.show("Descargando \(missing.count) favoritas", icon: "arrow.down.circle.fill")
+              }
+            } label: {
+              Image(systemName: "arrow.down.circle.fill")
+                .font(.system(size: 17, weight: .semibold))
+                .frame(width: 40, height: 38)
+                .background(Color.gray.opacity(0.18))
+                .foregroundColor(accent)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+            .buttonStyle(.plain)
+          }
+          .padding(.horizontal, 16)
+          .padding(.bottom, 6)
+
+          HStack(spacing: 8) {
+            Button {
+              OrfeoHaptics.selection()
+              onlyDownloaded.toggle()
+            } label: {
+              HStack(spacing: 5) {
+                Image(systemName: onlyDownloaded ? "arrow.down.circle.fill" : "arrow.down.circle")
+                  .font(.system(size: 12, weight: .semibold))
+                Text("Solo descargadas")
+                  .font(.system(size: 12, weight: .semibold))
+              }
+              .foregroundColor(onlyDownloaded ? .black : .white.opacity(0.85))
+              .padding(.horizontal, 11)
+              .padding(.vertical, 6)
+              .background(Capsule().fill(onlyDownloaded ? accent : Color.white.opacity(0.08)))
+            }
+            .buttonStyle(.plain)
+
+            Menu {
+              ForEach(LikedSortOrder.allCases) { opt in
+                Button {
+                  OrfeoHaptics.selection()
+                  sortOrder = opt
+                } label: {
+                  if sortOrder == opt {
+                    Label(opt.rawValue, systemImage: "checkmark")
+                  } else {
+                    Text(opt.rawValue)
+                  }
+                }
+              }
+            } label: {
+              HStack(spacing: 4) {
+                Image(systemName: "arrow.up.arrow.down")
+                  .font(.system(size: 11, weight: .semibold))
+                Text(sortOrder.rawValue)
+                  .font(.system(size: 12, weight: .semibold))
+              }
+              .foregroundColor(accent)
+              .padding(.horizontal, 11)
+              .padding(.vertical, 6)
+              .background(Capsule().fill(Color.white.opacity(0.08)))
+            }
+            Spacer()
           }
           .padding(.horizontal, 16)
           .padding(.bottom, 8)

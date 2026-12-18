@@ -1063,6 +1063,129 @@ extension AlbumService {
       completion(ok)
     }
   }
+
+  /// Helper to build Tailscale-HTTPS-safe URL for odiseo-music (:4550).
+  private func odiseoMusicURL(path: String) -> String? {
+    guard var components = URLComponents(string: UserDefaultsManager.serverBaseURL) else {
+      return nil
+    }
+    let currentScheme = (components.scheme ?? "https").lowercased()
+    components.scheme = (currentScheme == "https") ? "https" : "http"
+    components.port = 4550
+    components.path = path
+    components.query = nil
+    return components.url?.absoluteString
+  }
+
+  /// Requests Odiseo (`odiseo-music` :4550) to download a new FLAC song/URL into Navidrome.
+  func requestServerDownload(query: String, completion: @escaping (Bool, String) -> Void) {
+    let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty, let url = odiseoMusicURL(path: "/api/download") else {
+      completion(false, "Consulta inválida")
+      return
+    }
+    let body: [String: Any] = ["query": trimmed]
+    let ndToken = AuthService.shared.getCreds(key: "NDToken")
+    let headers: HTTPHeaders = ndToken.isEmpty ? [] : [API.NDAuthHeader: "Bearer \(ndToken)"]
+    APIManager.shared.session.request(
+      url,
+      method: .post,
+      parameters: body,
+      encoding: JSONEncoding.default,
+      headers: headers
+    )
+    .validate(statusCode: 200..<300)
+    .responseData { response in
+      switch response.result {
+      case .success(let data):
+        let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["mensaje"] as? String
+          ?? "Descarga FLAC iniciada en Odiseo"
+        completion(true, msg)
+      case .failure:
+        completion(false, "No se pudo iniciar la descarga en Odiseo")
+      }
+    }
+  }
+
+  /// Requests Odiseo (`odiseo-music` :4550) to safely back up & replace a song with a new FLAC query/URL.
+  func requestServerReplace(
+    songId: String, query: String, completion: @escaping (Bool, String) -> Void
+  ) {
+    let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !songId.isEmpty, !trimmed.isEmpty, let url = odiseoMusicURL(path: "/api/replace") else {
+      completion(false, "Datos inválidos para reemplazar")
+      return
+    }
+    let body: [String: Any] = ["id": songId, "query": trimmed]
+    let ndToken = AuthService.shared.getCreds(key: "NDToken")
+    let headers: HTTPHeaders = ndToken.isEmpty ? [] : [API.NDAuthHeader: "Bearer \(ndToken)"]
+    APIManager.shared.session.request(
+      url,
+      method: .post,
+      parameters: body,
+      encoding: JSONEncoding.default,
+      headers: headers
+    )
+    .validate(statusCode: 200..<300)
+    .responseData { response in
+      switch response.result {
+      case .success(let data):
+        let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["mensaje"] as? String
+          ?? "Reemplazo iniciado en Odiseo"
+        let scanUrl = "\(UserDefaultsManager.serverBaseURL)\(API.SubsonicEndpoint.startScan)\(AuthService.shared.getCreds(key: "subsonicToken"))"
+        APIManager.shared.session.request(scanUrl).response { _ in }
+        completion(true, msg)
+      case .failure:
+        completion(false, "No se pudo reemplazar en Odiseo")
+      }
+    }
+  }
+
+  /// Removes only the local downloaded copy on the iPhone without touching Odiseo.
+  func deleteLocalDownloadedSong(mediaFileId: String) -> Bool {
+    guard !mediaFileId.isEmpty else { return false }
+    let records = CoreDataManager.shared.getRecordByKey(
+      entity: SongEntity.self, key: \SongEntity.mediaFileId, value: mediaFileId
+    )
+    var removedAny = false
+    for entity in records {
+      if let path = entity.fileURL, let localUrl = resolveLocalDownloadedFileURL(storedPath: path) {
+        try? FileManager.default.removeItem(at: localUrl)
+        removedAny = true
+      }
+    }
+    CoreDataManager.shared.deleteRecordByKey(
+      entity: SongEntity.self, key: \SongEntity.mediaFileId, value: mediaFileId
+    )
+    invalidateDownloadedCache()
+    return removedAny
+  }
+
+  /// Computes local iPhone storage used by offline downloads and stream cache.
+  func computeLocalStorageBytes() -> (downloads: Int64, cache: Int64) {
+    func dirSize(_ url: URL?) -> Int64 {
+      guard let url, FileManager.default.fileExists(atPath: url.path) else { return 0 }
+      var total: Int64 = 0
+      let keys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey]
+      if let enumerator = FileManager.default.enumerator(
+        at: url, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]
+      ) {
+        for case let fileURL as URL in enumerator {
+          if let vals = try? fileURL.resourceValues(forKeys: Set(keys)),
+            vals.isRegularFile == true,
+            let sz = vals.fileSize
+          {
+            total += Int64(sz)
+          }
+        }
+      }
+      return total
+    }
+    let mediaDir = LocalFileManager.shared.documentsDirectory?.appendingPathComponent("Media")
+    let cacheDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+      .appendingPathComponent("StreamCache")
+    return (dirSize(mediaDir), dirSize(cacheDir))
+  }
 }
 
 

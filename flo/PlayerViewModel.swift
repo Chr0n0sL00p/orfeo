@@ -763,6 +763,18 @@ class PlayerViewModel: ObservableObject {
 
     applyCommonTrackState(for: newItem)
 
+    if !isLiveRadio {
+      let cur = self.nowPlaying
+      OrfeoPlayHistoryStore.shared.record(
+        id: cur.id ?? "",
+        title: cur.songName ?? "",
+        artist: cur.artistName ?? "",
+        albumId: cur.albumId ?? "",
+        albumName: cur.albumName ?? "",
+        duration: cur.duration
+      )
+    }
+
     if playAudio {
       self.seek(to: 0.0)
       self.play()
@@ -2270,7 +2282,9 @@ class PlayerViewModel: ObservableObject {
 
     if self.queue.count == 1 {
       if self.playbackMode == PlaybackMode.defaultPlayback {
-        self.stop()
+        if !tryTriggerAutoplay() {
+          self.stop()
+        }
       } else {
         self.setNowPlaying()
       }
@@ -2281,13 +2295,69 @@ class PlayerViewModel: ObservableObject {
       self.advanceToTrack(at: target)
     } else {
       if self.activeQueueIdx + 1 > self.queue.count - 1 {
-        self.stop()
+        if !tryTriggerAutoplay() {
+          self.stop()
+        }
       } else {
         self.advanceToTrack(at: self.activeQueueIdx + 1)
       }
     }
 
     UserDefaultsManager.queueActiveIdx = self.activeQueueIdx
+  }
+
+  /// Autoplay (Radio infinita ∞): when the queue ends in normal mode and Autoplay is ON,
+  /// automatically appends up to 12 fresh tracks (downloaded if offline, or from library if online).
+  private func tryTriggerAutoplay() -> Bool {
+    guard UserDefaultsManager.orfeoAutoplayEnabled, !isLiveRadio else { return false }
+    let existingIds = Set(queue.compactMap { $0.id })
+    let currentArtist = (nowPlaying.artistName ?? "").lowercased()
+
+    let isOffline = !NetworkMonitor.shared.isServerReachable
+    if isOffline {
+      let localSongs = AlbumService.shared.getAllDownloadedSongs().filter { !existingIds.contains($0.id) }
+      guard !localSongs.isEmpty else { return false }
+      let sameArtist = localSongs.filter { $0.artist.lowercased() == currentArtist }.shuffled()
+      let others = localSongs.filter { $0.artist.lowercased() != currentArtist }.shuffled()
+      let picks = Array((sameArtist.prefix(4) + others).prefix(12))
+      guard !picks.isEmpty else { return false }
+      let startIdx = self.queue.count
+      self.appendToQueue(songs: picks, contextName: "Autoplay ∞", isFromLocal: true)
+      if self.queue.indices.contains(startIdx) {
+        self.activeQueueIdx = startIdx
+        self.setNowPlaying()
+        OrfeoToastCenter.shared.show("Autoplay ∞ · Música offline", icon: "infinity")
+        return true
+      }
+      return false
+    }
+
+    // Online: fetch random/similar songs asynchronously from Odiseo and continue playback
+    AlbumService.shared.getAllSongs { [weak self] result in
+      guard let self else { return }
+      DispatchQueue.main.async {
+        if case .success(let allSongs) = result {
+          let fresh = allSongs.filter { !existingIds.contains($0.id) }
+          let sameArtist = fresh.filter { $0.artist.lowercased() == currentArtist }.shuffled()
+          let others = fresh.filter { $0.artist.lowercased() != currentArtist }.shuffled()
+          let picks = Array((sameArtist.prefix(4) + others).prefix(12))
+          guard !picks.isEmpty else {
+            self.stop()
+            return
+          }
+          let startIdx = self.queue.count
+          self.appendToQueue(songs: picks, contextName: "Autoplay ∞", isFromLocal: false)
+          if self.queue.indices.contains(startIdx) {
+            self.activeQueueIdx = startIdx
+            self.setNowPlaying()
+            OrfeoToastCenter.shared.show("Autoplay ∞ · Continuando radio", icon: "infinity")
+          }
+        } else {
+          self.stop()
+        }
+      }
+    }
+    return true
   }
 
   /// Advances to `idx` using the preloaded queue item when possible (instant,

@@ -5,9 +5,21 @@
 //  Created by rizaldy on 01/06/24.
 //
 
+import MediaPlayer
 import NukeUI
 import SwiftUI
 import UIKit
+
+/// Apple Music-style compact system volume slider for iPhone PlayerView.
+private struct OrfeoVolumeSlider: UIViewRepresentable {
+  func makeUIView(context: Context) -> MPVolumeView {
+    let v = MPVolumeView(frame: .zero)
+    v.showsRouteButton = false
+    v.tintColor = UIColor.white
+    return v
+  }
+  func updateUIView(_ uiView: MPVolumeView, context: Context) {}
+}
 
 private struct PlayerScrubberSection: View {
   @ObservedObject var viewModel: PlayerViewModel
@@ -158,6 +170,8 @@ struct PlayerView: View {
   @State private var ambientPalette: AmbientPalette = .fallback
   @State private var showQueue = false
   @State private var showOptionsSheet = false
+  @State private var showReplaceAlert = false
+  @State private var replaceQueryText = ""
   @State private var showNewPlaylistAlert = false
   @State private var newPlaylistName = ""
   @State private var showDeleteAlert = false
@@ -548,8 +562,22 @@ struct PlayerView: View {
           .frame(width: 44, height: 44)
         }
         .padding(.horizontal, 24)
-        .padding(.bottom, 16)
+        .padding(.bottom, 10)
       }
+
+      // Apple Music-style integrated system volume slider
+      HStack(spacing: 10) {
+        Image(systemName: "speaker.fill")
+          .font(.system(size: 11, weight: .semibold))
+          .foregroundColor(.white.opacity(0.5))
+        OrfeoVolumeSlider()
+          .frame(height: 22)
+        Image(systemName: "speaker.wave.3.fill")
+          .font(.system(size: 11, weight: .semibold))
+          .foregroundColor(.white.opacity(0.5))
+      }
+      .padding(.horizontal, 26)
+      .padding(.bottom, 8)
 
       // Bottom Utility Bar: AirPlay + Sleep Timer / Speed | Lyrics + Queue
       bottomControlBar(showQueue: $showQueue)
@@ -587,6 +615,19 @@ struct PlayerView: View {
     } message: {
       if let song = currentNowPlayingSong {
         Text("¿Eliminar \"\(song.title)\" permanentemente del servidor?")
+      }
+    }
+    .alert("Reemplazar en Odiseo", isPresented: $showReplaceAlert) {
+      TextField("Artista - Canción o enlace YouTube/Spotify", text: $replaceQueryText)
+      Button("Reemplazar") {
+        if let song = currentNowPlayingSong {
+          albumViewModel.requestServerReplace(song: song, query: replaceQueryText)
+        }
+      }
+      Button("Cancelar", role: .cancel) {}
+    } message: {
+      if let song = currentNowPlayingSong {
+        Text("Se respaldará el archivo actual de \"\(song.title)\" y Odiseo descargará la nueva versión en FLAC.")
       }
     }
   }
@@ -769,8 +810,16 @@ struct PlayerView: View {
           }
         }
 
-        if currentNowPlayingSong != nil {
-          Section {
+        if let song = currentNowPlayingSong {
+          Section("Odiseo") {
+            Button {
+              showOptionsSheet = false
+              replaceQueryText = "\(song.artist) - \(song.title)"
+              showReplaceAlert = true
+            } label: {
+              Label("Reemplazar en Odiseo...", systemImage: "arrow.triangle.2.circlepath")
+            }
+
             Button(role: .destructive) {
               showOptionsSheet = false
               showDeleteAlert = true

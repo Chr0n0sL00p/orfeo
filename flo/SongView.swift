@@ -21,6 +21,8 @@ struct SongView: View {
   @State private var songForNewPlaylist: Song?
   @State private var newPlaylistName = ""
   @State private var songToDelete: Song?
+  @State private var songToReplace: Song?
+  @State private var replaceQueryText = ""
 
   @ViewBuilder
   private func trackMenuContent(idx: Int, song: Song) -> some View {
@@ -80,6 +82,13 @@ struct SongView: View {
 
     if !viewModel.isDownloaded {
       Divider()
+
+      Button {
+        replaceQueryText = "\(song.artist) - \(song.title)"
+        songToReplace = song
+      } label: {
+        Label("Reemplazar en Odiseo...", systemImage: "arrow.triangle.2.circlepath")
+      }
 
       Button(role: .destructive) {
         songToDelete = song
@@ -207,6 +216,25 @@ struct SongView: View {
     } message: {
       if let song = songForNewPlaylist {
         Text("Se creará con \"\(song.title)\"")
+      }
+    }
+    .alert("Reemplazar en Odiseo", isPresented: Binding(
+      get: { songToReplace != nil },
+      set: { if !$0 { songToReplace = nil } }
+    )) {
+      TextField("Artista - Canción o enlace YouTube/Spotify", text: $replaceQueryText)
+      Button("Reemplazar") {
+        if let song = songToReplace {
+          viewModel.requestServerReplace(song: song, query: replaceQueryText)
+        }
+        songToReplace = nil
+      }
+      Button("Cancelar", role: .cancel) {
+        songToReplace = nil
+      }
+    } message: {
+      if let song = songToReplace {
+        Text("Se respaldará el archivo actual de \"\(song.title)\" y Odiseo descargará la nueva versión en FLAC.")
       }
     }
     .alert("Eliminar del servidor", isPresented: Binding(

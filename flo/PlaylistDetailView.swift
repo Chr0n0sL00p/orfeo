@@ -206,6 +206,26 @@ struct PlaylistDetailView: View {
           .clipShape(Capsule())
         }
         .disabled(viewModel.playlist.songs.isEmpty)
+
+        Button {
+          let downloaded = AlbumService.shared.getDownloadedMediaIdSet()
+          let missing = viewModel.playlist.songs.filter { !downloaded.contains($0.id) }
+          if missing.isEmpty {
+            OrfeoToastCenter.shared.show("Playlist ya descargada", icon: "checkmark.circle.fill")
+          } else {
+            downloadViewModel.addBatchItems(songs: missing)
+            OrfeoHaptics.success()
+            OrfeoToastCenter.shared.show("Descargando \(missing.count) canciones", icon: "arrow.down.circle.fill")
+          }
+        } label: {
+          Image(systemName: "arrow.down.circle.fill")
+            .font(.system(size: 19, weight: .semibold))
+            .foregroundColor(accent)
+            .frame(width: 40, height: 40)
+            .background(accent.opacity(0.14))
+            .clipShape(Circle())
+        }
+        .disabled(viewModel.playlist.songs.isEmpty)
       }
       .padding(.bottom, 16)
     }

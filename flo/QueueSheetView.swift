@@ -100,6 +100,7 @@ struct QueueView: View {
   @State private var dropEdge: Edge?
   @AppStorage(UserDefaultsKeys.orfeoAccentPreset) private var accentPreset = "gold"
   @AppStorage(UserDefaultsKeys.orfeoBackgroundStyle) private var backgroundStyle = "obsidian"
+  @AppStorage(UserDefaultsKeys.orfeoAutoplayEnabled) private var autoplayEnabled = true
 
   private var accent: Color { OrfeoTheme.accentColor(for: accentPreset) }
 
@@ -319,6 +320,22 @@ struct QueueView: View {
               player.playbackMode == PlaybackMode.defaultPlayback
                 ? Color.clear : accent.opacity(0.2)
             )
+            .cornerRadius(7)
+        }
+
+        Button {
+          OrfeoHaptics.selection()
+          autoplayEnabled.toggle()
+          OrfeoToastCenter.shared.show(
+            autoplayEnabled ? "Autoplay ∞ activado" : "Autoplay ∞ desactivado",
+            icon: "infinity"
+          )
+        } label: {
+          Image(systemName: "infinity")
+            .foregroundColor(autoplayEnabled ? accent : .white.opacity(0.55))
+            .fontWeight(.bold)
+            .padding(6)
+            .background(autoplayEnabled ? accent.opacity(0.2) : Color.clear)
             .cornerRadius(7)
         }
       }

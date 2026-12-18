@@ -12,6 +12,8 @@ struct DownloadsView: View {
   @State private var cachedSongs: [Song] = []
   @State private var downloadedSongs: [Song] = []
   @State private var showQueueSheet = false
+  @State private var storageDownloadsBytes: Int64 = 0
+  @State private var storageCacheBytes: Int64 = 0
 
   @ObservedObject var viewModel: AlbumViewModel
 
@@ -55,7 +57,40 @@ struct DownloadsView: View {
   }
 
   private var isSearching: Bool {
-    !searchAlbum.isEmpty
+    !searchAlbum.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+  }
+
+  private var filteredOfflineSongs: [Song] {
+    let q = searchAlbum.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !q.isEmpty else { return [] }
+    var seen = Set<String>()
+    let combined = (downloadedSongs + cachedSongs).filter { seen.insert($0.id).inserted }
+    return combined.filter { s in
+      s.title.localizedCaseInsensitiveContains(q)
+        || s.artist.localizedCaseInsensitiveContains(q)
+        || s.albumName.localizedCaseInsensitiveContains(q)
+    }
+  }
+
+  private func formattedBytes(_ bytes: Int64) -> String {
+    let f = ByteCountFormatter()
+    f.allowedUnits = [.useMB, .useGB]
+    f.countStyle = .file
+    return f.string(fromByteCount: max(0, bytes))
+  }
+
+  private func reloadOfflineData() {
+    DispatchQueue.global(qos: .userInitiated).async {
+      let c = StreamCacheManager.shared.getCachedSongs()
+      let d = AlbumService.shared.getAllDownloadedSongs()
+      let sizes = AlbumService.shared.computeLocalStorageBytes()
+      DispatchQueue.main.async {
+        cachedSongs = c
+        downloadedSongs = d
+        storageDownloadsBytes = sizes.downloads
+        storageCacheBytes = sizes.cache
+      }
+    }
   }
 
   var body: some View {
@@ -138,8 +173,114 @@ struct DownloadsView: View {
             .buttonStyle(.plain)
           }
 
+          // Local iPhone storage summary card
+          if !isSearching && (storageDownloadsBytes > 0 || storageCacheBytes > 0) {
+            HStack(spacing: 12) {
+              Image(systemName: "internaldrive.fill")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundColor(accent)
+              VStack(alignment: .leading, spacing: 2) {
+                Text("Almacenamiento offline")
+                  .font(.caption.weight(.bold))
+                  .foregroundColor(.primary)
+                Text("Descargas: \(formattedBytes(storageDownloadsBytes)) · Caché: \(formattedBytes(storageCacheBytes))")
+                  .font(.caption2)
+                  .foregroundColor(.secondary)
+              }
+              Spacer()
+              if storageCacheBytes > 0 {
+                Button {
+                  OrfeoHaptics.medium()
+                  StreamCacheManager.shared.clearCache()
+                  reloadOfflineData()
+                  OrfeoToastCenter.shared.show("Caché vaciada", icon: "sparkles")
+                } label: {
+                  Text("Limpiar caché")
+                    .font(.caption2.weight(.bold))
+                    .foregroundColor(.black)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(accent))
+                }
+                .buttonStyle(.plain)
+              }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(surface)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+              RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(accent.opacity(0.2), lineWidth: 0.8)
+            )
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+          }
+
+          // Search results for individual offline songs when typing in Downloads search
+          if isSearching {
+            let matchingSongs = filteredOfflineSongs
+            if !matchingSongs.isEmpty {
+              VStack(alignment: .leading, spacing: 6) {
+                Text("CANCIONES OFFLINE (\(matchingSongs.count))")
+                  .font(.system(size: 11, weight: .bold))
+                  .tracking(0.8)
+                  .foregroundColor(accent)
+                  .padding(.horizontal, 16)
+                  .padding(.top, 10)
+
+                LazyVStack(spacing: 2) {
+                  ForEach(Array(matchingSongs.enumerated()), id: \.element.id) { idx, song in
+                    let cover = viewModel.getAlbumCoverArt(
+                      id: song.albumId, artistName: song.artist, albumName: song.albumName)
+                    HStack(spacing: 10) {
+                      OrfeoArtworkView(pathOrUrl: cover, size: 42, cornerRadius: 8)
+                      VStack(alignment: .leading, spacing: 2) {
+                        Text(song.title)
+                          .customFont(.subheadline)
+                          .fontWeight(.semibold)
+                          .foregroundColor(.primary)
+                          .lineLimit(1)
+                        Text("\(song.artist) · \(song.albumName)")
+                          .customFont(.caption1)
+                          .foregroundColor(.secondary)
+                          .lineLimit(1)
+                      }
+                      Spacer()
+                      Text(timeString(for: song.duration))
+                        .customFont(.caption2)
+                        .monospacedDigit()
+                        .foregroundColor(.secondary)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 6)
+                    .contentShape(Rectangle())
+                    .spotifySwipeActions(
+                      onQueue: {
+                        playerViewModel.playNext(song: song, contextName: "Descargas", isFromLocal: true)
+                        OrfeoToastCenter.shared.show("Siguiente: \(song.title)", icon: "text.badge.plus")
+                      }
+                    )
+                    .onTapGesture {
+                      UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                      OrfeoHaptics.light()
+                      let col = SongCollection(id: "offline-search", name: "Descargas", songs: matchingSongs)
+                      playerViewModel.playBySong(idx: idx, item: col, isFromLocal: true)
+                    }
+                  }
+                }
+              }
+            } else if filteredAlbums.isEmpty {
+              OrfeoEmptyStateView(
+                icon: "magnifyingglass",
+                title: "Sin coincidencias offline",
+                subtitle: "No hay canciones ni álbumes descargados para \"\(searchAlbum)\"."
+              )
+            }
+          }
+
           // Quick offline playback buttons
-          if !downloadedSongs.isEmpty {
+          if !isSearching && !downloadedSongs.isEmpty {
             HStack(spacing: 10) {
               Button {
                 OrfeoHaptics.light()
@@ -274,32 +415,13 @@ struct DownloadsView: View {
         #endif
         .refreshable {
           viewModel.fetchDownloadedAlbums()
-          DispatchQueue.global(qos: .userInitiated).async {
-            let c = StreamCacheManager.shared.getCachedSongs()
-            let d = AlbumService.shared.getAllDownloadedSongs()
-            DispatchQueue.main.async {
-              cachedSongs = c
-              downloadedSongs = d
-            }
-          }
+          reloadOfflineData()
         }
         .onAppear {
-          DispatchQueue.global(qos: .userInitiated).async {
-            let c = StreamCacheManager.shared.getCachedSongs()
-            let d = AlbumService.shared.getAllDownloadedSongs()
-            DispatchQueue.main.async {
-              cachedSongs = c
-              downloadedSongs = d
-            }
-          }
+          reloadOfflineData()
         }
         .onChange(of: downloadViewModel.downloadItems.count) { _ in
-          DispatchQueue.global(qos: .userInitiated).async {
-            let d = AlbumService.shared.getAllDownloadedSongs()
-            DispatchQueue.main.async {
-              downloadedSongs = d
-            }
-          }
+          reloadOfflineData()
         }
         .sheet(isPresented: $showQueueSheet) {
           DownloadQueueView().environmentObject(downloadViewModel)

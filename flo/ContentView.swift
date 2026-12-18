@@ -1843,16 +1843,37 @@ struct LibrarySearchTabView: View {
           }
 
           if !anyMatch {
-            VStack(spacing: 12) {
+            VStack(spacing: 14) {
               Image(systemName: "magnifyingglass")
                 .font(.largeTitle)
                 .foregroundColor(.secondary)
               Text("Sin resultados para \"\(debouncedQuery)\"")
                 .customFont(.headline)
                 .foregroundColor(.secondary)
+              if isLoggedIn && NetworkMonitor.shared.isServerReachable {
+                Button {
+                  recordQueryInHistory()
+                  albumViewModel.requestServerDownload(query: debouncedQuery)
+                } label: {
+                  HStack(spacing: 8) {
+                    Image(systemName: "icloud.and.arrow.down.fill")
+                      .font(.system(size: 15, weight: .bold))
+                    Text("Descargar \"\(debouncedQuery)\" a Odiseo (FLAC)")
+                      .font(.system(size: 13, weight: .bold))
+                      .lineLimit(1)
+                  }
+                  .foregroundColor(.black)
+                  .padding(.horizontal, 18)
+                  .padding(.vertical, 11)
+                  .background(Capsule().fill(accent))
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 4)
+              }
             }
             .frame(maxWidth: .infinity)
             .padding(.top, 48)
+            .padding(.horizontal, 20)
           } else {
             if selectedScope == .all {
               topResultHeroCard(
@@ -2042,6 +2063,42 @@ struct LibrarySearchTabView: View {
                   .padding(.horizontal, 16)
                 }
               }
+            }
+
+            if isLoggedIn && NetworkMonitor.shared.isServerReachable && !debouncedQuery.isEmpty {
+              Button {
+                recordQueryInHistory()
+                albumViewModel.requestServerDownload(query: debouncedQuery)
+              } label: {
+                HStack(spacing: 10) {
+                  Image(systemName: "icloud.and.arrow.down.fill")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundColor(accent)
+                  VStack(alignment: .leading, spacing: 2) {
+                    Text("¿No está la versión que buscas?")
+                      .font(.caption.weight(.bold))
+                      .foregroundColor(.white)
+                    Text("Descargar \"\(debouncedQuery)\" a Odiseo en FLAC")
+                      .font(.caption2)
+                      .foregroundColor(.white.opacity(0.65))
+                      .lineLimit(1)
+                  }
+                  Spacer()
+                  Image(systemName: "arrow.down.circle.fill")
+                    .font(.system(size: 18))
+                    .foregroundColor(accent)
+                }
+                .padding(14)
+                .background(surface)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(
+                  RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(accent.opacity(0.32), lineWidth: 1)
+                )
+              }
+              .buttonStyle(.plain)
+              .padding(.horizontal, 16)
+              .padding(.top, 6)
             }
           }
         }

@@ -17,6 +17,7 @@ struct HomeView: View {
   @EnvironmentObject var downloadViewModel: DownloadViewModel
   @EnvironmentObject var libraryRouter: LibraryRouter
   @EnvironmentObject var pins: PinnedStore
+  @ObservedObject private var playHistory = OrfeoPlayHistoryStore.shared
   private let playerViewModel = PlayerViewModel.shared
 
   @AppStorage(UserDefaultsKeys.orfeoAccentPreset) private var accentPreset = "gold"
@@ -571,6 +572,46 @@ struct HomeView: View {
           }
           .buttonStyle(.plain)
           .padding(.horizontal, 16)
+        }
+
+        if !playHistory.entries.isEmpty {
+          VStack(alignment: .leading, spacing: 10) {
+            Text("Últimas canciones reproducidas")
+              .customFont(.headline)
+              .fontWeight(.bold)
+              .foregroundColor(Color(red: 0.96, green: 0.94, blue: 0.89))
+              .padding(.horizontal, 16)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+              LazyHStack(spacing: 12) {
+                let historySongs = playHistory.asSongs()
+                ForEach(Array(playHistory.entries.prefix(15).enumerated()), id: \.element.id) { idx, entry in
+                  let cover = albumViewModel.getAlbumCoverArt(
+                    id: entry.albumId, artistName: entry.artist, albumName: entry.albumName)
+                  Button {
+                    OrfeoHaptics.light()
+                    let col = SongCollection(id: "play-history", name: "Historial", songs: historySongs)
+                    playerViewModel.playBySong(idx: idx, item: col, isFromLocal: !viewModel.isLoggedIn)
+                  } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                      OrfeoArtworkView(pathOrUrl: cover, size: 118, cornerRadius: 10)
+                      Text(entry.title)
+                        .font(.caption.weight(.semibold))
+                        .foregroundColor(Color(red: 0.96, green: 0.94, blue: 0.89))
+                        .lineLimit(1)
+                      Text(entry.artist)
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                    }
+                    .frame(width: 118, alignment: .leading)
+                  }
+                  .buttonStyle(.plain)
+                }
+              }
+              .padding(.horizontal, 16)
+            }
+          }
         }
 
         albumCarousel(

@@ -848,4 +848,43 @@ extension AlbumViewModel {
       }
     }
   }
+
+  func requestServerDownload(query: String) {
+    let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return }
+    OrfeoHaptics.medium()
+    OrfeoToastCenter.shared.show("Enviando a Odiseo...", icon: "icloud.and.arrow.down")
+    AlbumService.shared.requestServerDownload(query: trimmed) { ok, msg in
+      DispatchQueue.main.async {
+        if ok {
+          OrfeoHaptics.success()
+          OrfeoToastCenter.shared.show(msg, icon: "checkmark.circle.fill")
+        } else {
+          OrfeoToastCenter.shared.show(msg, icon: "exclamationmark.triangle")
+        }
+      }
+    }
+  }
+
+  func requestServerReplace(song: Song, query: String) {
+    let targetId = song.mediaFileId.isEmpty ? song.id : song.mediaFileId
+    let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !targetId.isEmpty, !trimmed.isEmpty else { return }
+    OrfeoHaptics.medium()
+    OrfeoToastCenter.shared.show("Reemplazando en Odiseo...", icon: "arrow.triangle.2.circlepath")
+    AlbumService.shared.requestServerReplace(songId: targetId, query: trimmed) { [weak self] ok, msg in
+      DispatchQueue.main.async {
+        if ok {
+          self?.songs.removeAll { $0.id == song.id }
+          self?.starredSongs.removeAll { $0.id == song.id }
+          self?.album.songs.removeAll { $0.id == song.id }
+          self?.playlist.songs.removeAll { $0.id == song.id }
+          OrfeoHaptics.success()
+          OrfeoToastCenter.shared.show(msg, icon: "arrow.triangle.2.circlepath.circle.fill")
+        } else {
+          OrfeoToastCenter.shared.show(msg, icon: "exclamationmark.triangle")
+        }
+      }
+    }
+  }
 }

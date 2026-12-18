@@ -279,6 +279,8 @@ extension UserDefaultsKeys {
   static let orfeoMiniPlayerNextBtn = "orfeoMiniPlayerNextBtn"
   static let orfeoMiniPlayerProgress = "orfeoMiniPlayerProgress"
   static let orfeoShowLaunchSplash = "orfeoShowLaunchSplash"
+  static let orfeoAutoplayEnabled = "orfeoAutoplayEnabled"
+  static let orfeoPlayHistoryV1 = "orfeoPlayHistoryV1"
   static let orfeoBufferSeconds = "orfeoBufferSeconds"
 }
 
@@ -386,4 +388,97 @@ enum OrfeoTheme {
     UINavigationBar.appearance().tintColor = accent
   }
   #endif
+}
+
+extension UserDefaultsManager {
+  static var orfeoAutoplayEnabled: Bool {
+    get {
+      if UserDefaults.standard.object(forKey: UserDefaultsKeys.orfeoAutoplayEnabled) == nil {
+        return true
+      }
+      return UserDefaults.standard.bool(forKey: UserDefaultsKeys.orfeoAutoplayEnabled)
+    }
+    set {
+      UserDefaults.standard.set(newValue, forKey: UserDefaultsKeys.orfeoAutoplayEnabled)
+    }
+  }
+}
+
+/// Lightweight persistent play history (last 50 played tracks) for "Escuchadas recientemente".
+struct OrfeoHistoryEntry: Codable, Identifiable, Equatable {
+  let id: String
+  let title: String
+  let artist: String
+  let albumId: String
+  let albumName: String
+  let duration: Double
+  let playedAt: Double
+}
+
+final class OrfeoPlayHistoryStore: ObservableObject {
+  static let shared = OrfeoPlayHistoryStore()
+
+  @Published private(set) var entries: [OrfeoHistoryEntry] = []
+
+  private init() {
+    load()
+  }
+
+  private func load() {
+    guard let data = UserDefaults.standard.data(forKey: UserDefaultsKeys.orfeoPlayHistoryV1),
+      let decoded = try? JSONDecoder().decode([OrfeoHistoryEntry].self, from: data)
+    else { return }
+    entries = decoded
+  }
+
+  private func save() {
+    if let data = try? JSONEncoder().encode(entries) {
+      UserDefaults.standard.set(data, forKey: UserDefaultsKeys.orfeoPlayHistoryV1)
+    }
+  }
+
+  func record(
+    id: String, title: String, artist: String, albumId: String, albumName: String, duration: Double
+  ) {
+    let cleanId = id.trimmingCharacters(in: .whitespacesAndNewlines)
+    let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !cleanId.isEmpty, !cleanTitle.isEmpty else { return }
+
+    DispatchQueue.main.async {
+      self.entries.removeAll { $0.id == cleanId }
+      let item = OrfeoHistoryEntry(
+        id: cleanId,
+        title: cleanTitle,
+        artist: artist.isEmpty ? "Artista desconocido" : artist,
+        albumId: albumId,
+        albumName: albumName,
+        duration: duration,
+        playedAt: Date().timeIntervalSince1970
+      )
+      self.entries.insert(item, at: 0)
+      if self.entries.count > 50 {
+        self.entries = Array(self.entries.prefix(50))
+      }
+      self.save()
+    }
+  }
+
+  func asSongs() -> [Song] {
+    entries.map { e in
+      Song(
+        id: e.id,
+        title: e.title,
+        albumId: e.albumId,
+        albumName: e.albumName,
+        artist: e.artist,
+        trackNumber: 0,
+        discNumber: 0,
+        bitRate: 0,
+        sampleRate: 0,
+        suffix: "",
+        duration: e.duration,
+        mediaFileId: e.id
+      )
+    }
+  }
 }
