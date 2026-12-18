@@ -339,7 +339,11 @@ struct QueueView: View {
       }
 
       OrfeoArtworkView(
-        pathOrUrl: AlbumService.shared.getCoverArt(id: song.albumId ?? ""),
+        pathOrUrl: albums.getAlbumCoverArt(
+          id: song.albumId ?? "",
+          artistName: song.artistName ?? "",
+          albumName: song.albumName ?? ""
+        ),
         size: 42,
         cornerRadius: 8
       )
