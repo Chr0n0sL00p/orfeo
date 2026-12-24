@@ -1065,7 +1065,7 @@ extension AlbumService {
   }
 
   /// Helper to build Tailscale-HTTPS-safe URL for odiseo-music (:4550).
-  private func odiseoMusicURL(path: String) -> String? {
+  func odiseoMusicURL(path: String) -> String? {
     guard var components = URLComponents(string: UserDefaultsManager.serverBaseURL) else {
       return nil
     }
@@ -1274,5 +1274,277 @@ extension AlbumService {
       result.append(songItem)
     }
     return result.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+  }
+
+  // MARK: - Ecosystem APIs (Cover/Tag Editor, Groq AI Mix, Orfeo Connect)
+
+  struct OrfeoCoverOption: Identifiable {
+    let id = UUID()
+    let source: String
+    let artist: String
+    let title: String
+    let album: String
+    let coverURL: String
+  }
+
+  struct OrfeoConnectDevice: Identifiable {
+    var id: String { device }
+    let device: String
+    let name: String
+    let songId: String
+    let title: String
+    let artist: String
+    let position: Double
+    let duration: Double
+    let isPlaying: Bool
+    let volume: Double
+  }
+
+  struct OrfeoConnectCommand {
+    let action: String
+    let songId: String?
+    let position: Double?
+    let volume: Double?
+  }
+
+  func searchOfficialCovers(
+    artist: String,
+    title: String,
+    album: String = "",
+    completion: @escaping ([OrfeoCoverOption]) -> Void
+  ) {
+    guard let url = odiseoMusicURL(path: "/api/cover-search") else {
+      completion([])
+      return
+    }
+    let params: [String: String] = ["artist": artist, "title": title, "album": album]
+    APIManager.shared.session.request(url, method: .get, parameters: params)
+      .validate(statusCode: 200..<300)
+      .responseData { resp in
+        guard case .success(let data) = resp.result,
+          let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let arr = json["results"] as? [[String: Any]]
+        else {
+          completion([])
+          return
+        }
+        let items = arr.compactMap { d -> OrfeoCoverOption? in
+          guard let cov = d["cover_url"] as? String, !cov.isEmpty else { return nil }
+          return OrfeoCoverOption(
+            source: (d["source"] as? String) ?? "Oficial",
+            artist: (d["artist"] as? String) ?? "",
+            title: (d["title"] as? String) ?? "",
+            album: (d["album"] as? String) ?? "",
+            coverURL: cov
+          )
+        }
+        completion(items)
+      }
+  }
+
+  func applyOfficialCoverOrTags(
+    songId: String,
+    coverURL: String,
+    title: String,
+    artist: String,
+    album: String,
+    completion: @escaping (Bool, String) -> Void
+  ) {
+    guard !songId.isEmpty, let url = odiseoMusicURL(path: "/api/cover-apply") else {
+      completion(false, "URL o ID inválido")
+      return
+    }
+    let body: [String: Any] = [
+      "id": songId,
+      "cover_url": coverURL,
+      "title": title,
+      "artist": artist,
+      "album": album,
+    ]
+    APIManager.shared.session.request(
+      url,
+      method: .post,
+      parameters: body,
+      encoding: JSONEncoding.default
+    )
+    .validate(statusCode: 200..<300)
+    .responseData { resp in
+      switch resp.result {
+      case .success(let data):
+        let ok = ((try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["ok"] as? Bool) ?? true
+        completion(ok, ok ? "Actualizado en Odiseo y re-escaneado" : "Error al aplicar cambios")
+      case .failure:
+        completion(false, "No se pudo conectar con Odiseo")
+      }
+    }
+  }
+
+  func fetchAIMix(
+    mood: String,
+    completion: @escaping (Result<(title: String, subtitle: String, songs: [Song]), Error>) -> Void
+  ) {
+    guard let url = odiseoMusicURL(path: "/api/ai-mix") else {
+      completion(.failure(NSError(domain: "Orfeo", code: -1, userInfo: [NSLocalizedDescriptionKey: "Servidor no configurado"])))
+      return
+    }
+    APIManager.shared.session.request(
+      url,
+      method: .post,
+      parameters: ["mood": mood],
+      encoding: JSONEncoding.default
+    )
+    .validate(statusCode: 200..<300)
+    .responseData { resp in
+      switch resp.result {
+      case .success(let data):
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+          (json["ok"] as? Bool) == true,
+          let arr = json["songs"] as? [[String: Any]]
+        else {
+          completion(.failure(NSError(domain: "Orfeo", code: -2, userInfo: [NSLocalizedDescriptionKey: "No se pudo armar el mix"])))
+          return
+        }
+        let mixTitle = (json["title"] as? String) ?? "Mix IA"
+        let mixSub = (json["subtitle"] as? String) ?? ""
+        let songs: [Song] = arr.compactMap { d in
+          guard let id = d["id"] as? String, !id.isEmpty else { return nil }
+          return Song(
+            id: id,
+            title: (d["title"] as? String) ?? "Sin título",
+            albumId: "",
+            albumName: (d["album"] as? String) ?? "",
+            artist: (d["artist"] as? String) ?? "Artista desconocido",
+            trackNumber: 0,
+            discNumber: 0,
+            bitRate: (d["bitRate"] as? Int) ?? 0,
+            sampleRate: 0,
+            suffix: (d["suffix"] as? String) ?? "flac",
+            duration: (d["duration"] as? Double) ?? 0,
+            mediaFileId: id
+          )
+        }
+        completion(.success((title: mixTitle, subtitle: mixSub, songs: songs)))
+      case .failure(let err):
+        completion(.failure(err))
+      }
+    }
+  }
+
+  func sendConnectHeartbeat(
+    songId: String,
+    title: String,
+    artist: String,
+    position: Double,
+    duration: Double,
+    isPlaying: Bool,
+    volume: Double,
+    completion: @escaping ([OrfeoConnectCommand]) -> Void
+  ) {
+    guard NetworkMonitor.shared.isServerReachable,
+      let url = odiseoMusicURL(path: "/api/connect/heartbeat")
+    else {
+      completion([])
+      return
+    }
+    let body: [String: Any] = [
+      "device": "iphone",
+      "name": "iPhone de Abraham",
+      "song_id": songId,
+      "title": title,
+      "artist": artist,
+      "position": position.isFinite ? position : 0,
+      "duration": duration.isFinite ? duration : 0,
+      "is_playing": isPlaying,
+      "volume": volume.isFinite ? volume : 1.0,
+    ]
+    APIManager.shared.session.request(
+      url,
+      method: .post,
+      parameters: body,
+      encoding: JSONEncoding.default
+    )
+    .responseData { resp in
+      guard case .success(let data) = resp.result,
+        let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        let cmds = json["commands"] as? [[String: Any]]
+      else {
+        completion([])
+        return
+      }
+      let parsed = cmds.compactMap { c -> OrfeoConnectCommand? in
+        guard let action = c["action"] as? String else { return nil }
+        return OrfeoConnectCommand(
+          action: action,
+          songId: c["song_id"] as? String,
+          position: c["position"] as? Double,
+          volume: c["volume"] as? Double
+        )
+      }
+      completion(parsed)
+    }
+  }
+
+  func fetchConnectDevices(completion: @escaping ([OrfeoConnectDevice]) -> Void) {
+    guard let url = odiseoMusicURL(path: "/api/connect/state") else {
+      completion([])
+      return
+    }
+    APIManager.shared.session.request(url, method: .get)
+      .validate(statusCode: 200..<300)
+      .responseData { resp in
+        guard case .success(let data) = resp.result,
+          let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let arr = json["devices"] as? [[String: Any]]
+        else {
+          completion([])
+          return
+        }
+        let devs = arr.compactMap { d -> OrfeoConnectDevice? in
+          guard let dev = d["device"] as? String else { return nil }
+          return OrfeoConnectDevice(
+            device: dev,
+            name: (d["name"] as? String) ?? dev,
+            songId: (d["song_id"] as? String) ?? "",
+            title: (d["title"] as? String) ?? "",
+            artist: (d["artist"] as? String) ?? "",
+            position: (d["position"] as? Double) ?? 0,
+            duration: (d["duration"] as? Double) ?? 0,
+            isPlaying: (d["is_playing"] as? Bool) ?? false,
+            volume: (d["volume"] as? Double) ?? 1.0
+          )
+        }
+        completion(devs)
+      }
+  }
+
+  func sendConnectCommand(
+    target: String,
+    action: String,
+    songId: String? = nil,
+    position: Double? = nil,
+    volume: Double? = nil,
+    completion: ((Bool) -> Void)? = nil
+  ) {
+    guard let url = odiseoMusicURL(path: "/api/connect/command") else {
+      completion?(false)
+      return
+    }
+    var body: [String: Any] = ["target": target, "action": action]
+    if let songId = songId { body["song_id"] = songId }
+    if let position = position { body["position"] = position }
+    if let volume = volume { body["volume"] = volume }
+    APIManager.shared.session.request(
+      url,
+      method: .post,
+      parameters: body,
+      encoding: JSONEncoding.default
+    )
+    .responseData { resp in
+      if case .success = resp.result {
+        completion?(true)
+      } else {
+        completion?(false)
+      }
+    }
   }
 }

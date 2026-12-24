@@ -41,6 +41,19 @@ class UserDefaultsManager {
     UserDefaults.standard.removeObject(forKey: key)
   }
 
+  static var travelModeEnabled: Bool {
+    get { UserDefaults.standard.bool(forKey: "orfeo_travel_mode_enabled") }
+    set { UserDefaults.standard.set(newValue, forKey: "orfeo_travel_mode_enabled") }
+  }
+
+  static var travelModeMaxGB: Double {
+    get {
+      let val = UserDefaults.standard.double(forKey: "orfeo_travel_mode_max_gb")
+      return val > 0 ? val : 4.0
+    }
+    set { UserDefaults.standard.set(max(1.0, min(20.0, newValue)), forKey: "orfeo_travel_mode_max_gb") }
+  }
+
   static var serverBaseURL: String {
     get {
       return UserDefaults.standard.string(forKey: UserDefaultsKeys.serverURL) ?? ""

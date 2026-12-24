@@ -19,6 +19,28 @@ struct LRCLIBLyrics: Codable {
 
   private let _duration: Double?
 
+  init(
+    id: Int? = nil,
+    name: String? = nil,
+    trackName: String? = nil,
+    artistName: String? = nil,
+    albumName: String? = nil,
+    instrumental: Bool? = nil,
+    plainLyrics: String? = nil,
+    syncedLyrics: String? = nil,
+    duration: Double? = nil
+  ) {
+    self.id = id
+    self.name = name
+    self.trackName = trackName
+    self.artistName = artistName
+    self.albumName = albumName
+    self.instrumental = instrumental
+    self.plainLyrics = plainLyrics
+    self.syncedLyrics = syncedLyrics
+    self._duration = duration
+  }
+
   var duration: Int? {
     guard let dur = _duration else { return nil }
 

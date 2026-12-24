@@ -11,6 +11,7 @@ struct HomeView: View {
   @ObservedObject var viewModel: AuthViewModel
   @ObservedObject private var networkMonitor = NetworkMonitor.shared
   @State private var showLoginSheet: Bool = false
+  @State private var loadingAIMixMood: String? = nil
 
   @EnvironmentObject var floooViewModel: FloooViewModel
   @EnvironmentObject var albumViewModel: AlbumViewModel
@@ -607,6 +608,10 @@ struct HomeView: View {
           .padding(.horizontal, 16)
         }
 
+        if connectionState == .online {
+          aiMixCarouselSection
+        }
+
         if !playHistory.entries.isEmpty {
           VStack(alignment: .leading, spacing: 10) {
             Text("Últimas canciones reproducidas")
@@ -703,6 +708,126 @@ struct HomeView: View {
       }
   }
 
+  private struct AIMixPreset: Identifiable {
+    let id: String
+    let title: String
+    let subtitle: String
+    let icon: String
+    let colors: [Color]
+  }
+
+  private var aiMixPresets: [AIMixPreset] {
+    [
+      AIMixPreset(id: "viaje", title: "Ruta San Javier", subtitle: "Para manejar", icon: "car.fill", colors: [Color(red: 0.85, green: 0.45, blue: 0.12), Color(red: 0.45, green: 0.18, blue: 0.08)]),
+      AIMixPreset(id: "chill", title: "Chill Noche", subtitle: "Desconectar", icon: "moon.stars.fill", colors: [Color(red: 0.28, green: 0.24, blue: 0.68), Color(red: 0.12, green: 0.10, blue: 0.32)]),
+      AIMixPreset(id: "energia", title: "Energía Full", subtitle: "Alto BPM", icon: "bolt.fill", colors: [Color(red: 0.82, green: 0.18, blue: 0.24), Color(red: 0.42, green: 0.08, blue: 0.14)]),
+      AIMixPreset(id: "carrete", title: "Carrete", subtitle: "Cumbia y hits", icon: "sparkles", colors: [Color(red: 0.78, green: 0.18, blue: 0.56), Color(red: 0.36, green: 0.09, blue: 0.32)]),
+      AIMixPreset(id: "descubrir", title: "Joyas Ocultas", subtitle: "Poco escuchado", icon: "wand.and.stars", colors: [Color(red: 0.10, green: 0.58, blue: 0.56), Color(red: 0.06, green: 0.26, blue: 0.32)]),
+    ]
+  }
+
+  private var aiMixCarouselSection: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      HStack(spacing: 6) {
+        Image(systemName: "sparkles")
+          .font(.subheadline.weight(.bold))
+          .foregroundColor(OrfeoTheme.accentColor(for: accentPreset))
+        Text("Mix IA · Groq")
+          .customFont(.headline)
+          .fontWeight(.bold)
+          .foregroundColor(Color(red: 0.96, green: 0.94, blue: 0.89))
+      }
+      .padding(.horizontal, 16)
+
+      ScrollView(.horizontal, showsIndicators: false) {
+        HStack(spacing: 12) {
+          ForEach(aiMixPresets) { preset in
+            let isLoading = loadingAIMixMood == preset.id
+            Button {
+              guard loadingAIMixMood == nil else { return }
+              OrfeoHaptics.medium()
+              loadingAIMixMood = preset.id
+              AlbumService.shared.fetchAIMix(mood: preset.id) { result in
+                DispatchQueue.main.async {
+                  loadingAIMixMood = nil
+                  switch result {
+                  case .success(let mix):
+                    guard !mix.songs.isEmpty else {
+                      OrfeoToastCenter.shared.show("Sin canciones para este mix", icon: "exclamationmark.triangle")
+                      return
+                    }
+                    let col = SongCollection(id: "ai-mix-\(preset.id)", name: mix.title, songs: mix.songs)
+                    playerViewModel.playBySong(idx: 0, item: col, isFromLocal: false)
+                    OrfeoToastCenter.shared.show("\(mix.title) (\(mix.songs.count) temas)", icon: "sparkles")
+                  case .failure:
+                    OrfeoToastCenter.shared.show("No se pudo generar el Mix IA", icon: "exclamationmark.triangle")
+                  }
+                }
+              }
+            } label: {
+              VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                  Image(systemName: preset.icon)
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundColor(.white)
+                  Spacer()
+                  if isLoading {
+                    ProgressView()
+                      .tint(.white)
+                      .scaleEffect(0.8)
+                  } else {
+                    Image(systemName: "play.circle.fill")
+                      .font(.system(size: 20))
+                      .foregroundColor(.white.opacity(0.88))
+                  }
+                }
+                Spacer(minLength: 4)
+                Text(preset.title)
+                  .font(.subheadline.weight(.bold))
+                  .foregroundColor(.white)
+                  .lineLimit(1)
+                Text(preset.subtitle)
+                  .font(.caption2)
+                  .foregroundColor(.white.opacity(0.78))
+                  .lineLimit(1)
+              }
+              .padding(12)
+              .frame(width: 146, height: 102, alignment: .leading)
+              .background(
+                LinearGradient(colors: preset.colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+              )
+              .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+              .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                  .stroke(Color.white.opacity(0.14), lineWidth: 0.8)
+              )
+            }
+            .buttonStyle(.plain)
+          }
+        }
+        .padding(.horizontal, 16)
+      }
+    }
+  }
+
+  private func runTravelModeAutoSyncIfNeeded() {
+    guard UserDefaultsManager.travelModeEnabled,
+      networkMonitor.isWiFi,
+      connectionState == .online
+    else { return }
+    let maxBytes = Int64(UserDefaultsManager.travelModeMaxGB * 1_073_741_824.0)
+    let currentBytes = AlbumService.shared.calculateOfflineStorageBytes().downloads
+    guard currentBytes < maxBytes else { return }
+    let downloadedIds = Set(AlbumService.shared.getAllDownloadedSongs().map { $0.mediaFileId.isEmpty ? $0.id : $0.mediaFileId })
+    let missing = albumViewModel.starredSongs.filter { s in
+      let key = s.mediaFileId.isEmpty ? s.id : s.mediaFileId
+      return !downloadedIds.contains(key)
+    }
+    if !missing.isEmpty {
+      downloadViewModel.addBatchItems(songs: Array(missing.prefix(25)))
+    }
+  }
+
   var body: some View {
     NavigationStack(path: $libraryRouter.homePath) {
       Group {
@@ -734,6 +859,9 @@ struct HomeView: View {
       #else
         .toolbar(.hidden, for: .navigationBar)
       #endif
+    }
+    .onAppear {
+      runTravelModeAutoSyncIfNeeded()
     }
   }
 }

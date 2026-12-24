@@ -7,6 +7,7 @@ final class NetworkMonitor: ObservableObject {
 
   @Published private(set) var isOnline = true
   @Published private(set) var isServerReachable = true
+  @Published private(set) var isWiFi = false
 
   private let monitor = NWPathMonitor()
   private let monitorQueue = DispatchQueue(label: "net.faultables.flo.networkmonitor")
@@ -29,6 +30,7 @@ final class NetworkMonitor: ObservableObject {
 
         let wasOnline = self.isOnline
         self.isOnline = path.status == .satisfied
+        self.isWiFi = path.usesInterfaceType(.wifi)
 
         if self.isOnline {
           // Re-sondear ante cualquier cambio de ruta (ej. reconexión de Tailscale VPN o cambio Wi-Fi/5G)

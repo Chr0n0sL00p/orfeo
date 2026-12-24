@@ -14,6 +14,9 @@ struct DownloadsView: View {
   @State private var showQueueSheet = false
   @State private var storageDownloadsBytes: Int64 = 0
   @State private var storageCacheBytes: Int64 = 0
+  @State private var travelModeEnabled: Bool = UserDefaultsManager.travelModeEnabled
+  @State private var travelModeMaxGB: Double = UserDefaultsManager.travelModeMaxGB
+  @ObservedObject private var networkMonitor = NetworkMonitor.shared
 
   @ObservedObject var viewModel: AlbumViewModel
 
@@ -215,6 +218,88 @@ struct DownloadsView: View {
             )
             .padding(.horizontal, 16)
             .padding(.top, 10)
+          }
+
+          // Travel Mode (Auto-download liked songs on Wi-Fi for San Javier <-> Talca route)
+          if !isSearching {
+            VStack(alignment: .leading, spacing: 10) {
+              HStack(spacing: 10) {
+                Image(systemName: "car.fill")
+                  .font(.system(size: 16, weight: .semibold))
+                  .foregroundColor(accent)
+                VStack(alignment: .leading, spacing: 2) {
+                  Text("Modo Listo para el viaje")
+                    .font(.caption.weight(.bold))
+                    .foregroundColor(.primary)
+                  Text("Auto-descarga tus Me gusta en Wi-Fi (máx \(Int(travelModeMaxGB)) GB)")
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+                }
+                Spacer()
+                Toggle("", isOn: $travelModeEnabled)
+                  .labelsHidden()
+                  .tint(accent)
+                  .onChange(of: travelModeEnabled) { newVal in
+                    UserDefaultsManager.travelModeEnabled = newVal
+                    if newVal {
+                      OrfeoToastCenter.shared.show("Modo viaje activado (solo Wi-Fi)", icon: "car.fill")
+                    }
+                  }
+              }
+
+              if travelModeEnabled {
+                HStack(spacing: 8) {
+                  ForEach([2.0, 4.0, 8.0, 12.0], id: \.self) { gb in
+                    let sel = abs(travelModeMaxGB - gb) < 0.1
+                    Button {
+                      travelModeMaxGB = gb
+                      UserDefaultsManager.travelModeMaxGB = gb
+                    } label: {
+                      Text("\(Int(gb)) GB")
+                        .font(.caption2.weight(.bold))
+                        .foregroundColor(sel ? .black : .primary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(sel ? accent : Color.white.opacity(0.08)))
+                    }
+                    .buttonStyle(.plain)
+                  }
+                  Spacer()
+                  Button {
+                    OrfeoHaptics.medium()
+                    let downloadedIds = Set(downloadedSongs.map { $0.mediaFileId.isEmpty ? $0.id : $0.mediaFileId })
+                    let missing = viewModel.starredSongs.filter { s in
+                      let key = s.mediaFileId.isEmpty ? s.id : s.mediaFileId
+                      return !downloadedIds.contains(key)
+                    }
+                    if missing.isEmpty {
+                      OrfeoToastCenter.shared.show("Todos tus Me gusta ya están offline", icon: "checkmark.circle.fill")
+                    } else {
+                      downloadViewModel.addBatchItems(songs: Array(missing.prefix(30)))
+                      OrfeoToastCenter.shared.show("Descargando \(min(30, missing.count)) Me gusta...", icon: "arrow.down.circle.fill")
+                    }
+                  } label: {
+                    Text(networkMonitor.isWiFi ? "Sincronizar Wi-Fi" : "Sincronizar")
+                      .font(.caption2.weight(.bold))
+                      .foregroundColor(.black)
+                      .padding(.horizontal, 10)
+                      .padding(.vertical, 5)
+                      .background(Capsule().fill(accent))
+                  }
+                  .buttonStyle(.plain)
+                }
+              }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(surface)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+              RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(accent.opacity(0.2), lineWidth: 0.8)
+            )
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
           }
 
           // Search results for individual offline songs when typing in Downloads search

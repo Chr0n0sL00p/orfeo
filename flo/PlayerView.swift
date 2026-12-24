@@ -175,6 +175,8 @@ struct PlayerView: View {
   @State private var showNewPlaylistAlert = false
   @State private var newPlaylistName = ""
   @State private var showDeleteAlert = false
+  @State private var showCoverEditorSheet = false
+  @State private var showConnectSheet = false
   @StateObject private var airPlayPickerRef = AirPlayPickerRef()
 
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -630,6 +632,67 @@ struct PlayerView: View {
         Text("Se respaldará el archivo actual de \"\(song.title)\" y Odiseo descargará la nueva versión en FLAC.")
       }
     }
+    .sheet(isPresented: $showCoverEditorSheet) {
+      if let song = currentNowPlayingSong {
+        OrfeoCoverEditorSheet(song: song, accent: accent) {
+          CoverArtCacheManager.shared.clearCache()
+          refreshAmbientPalette()
+        }
+      }
+    }
+    .sheet(isPresented: $showConnectSheet) {
+      OrfeoConnectSheet(
+        currentSong: currentNowPlayingSong,
+        currentPosition: viewModel.progressTracker.progress * max(0, viewModel.nowPlaying.duration),
+        isPlaying: viewModel.isPlaying,
+        accent: accent,
+        onPullFromDevice: { device in
+          guard !device.songId.isEmpty else { return }
+          let song = Song(
+            id: device.songId,
+            title: device.title.isEmpty ? "Pista" : device.title,
+            albumId: "",
+            albumName: "",
+            artist: device.artist.isEmpty ? "Artista" : device.artist,
+            trackNumber: 0,
+            discNumber: 0,
+            bitRate: 0,
+            sampleRate: 0,
+            suffix: "flac",
+            duration: device.duration,
+            mediaFileId: device.songId
+          )
+          let col = SongCollection(id: "connect-handoff", name: device.name, songs: [song])
+          viewModel.playBySong(idx: 0, item: col, isFromLocal: false)
+          if device.duration > 1 && device.position > 1 {
+            let targetFrac = min(0.98, max(0.0, device.position / device.duration))
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+              viewModel.seek(to: targetFrac)
+            }
+          }
+          AlbumService.shared.sendConnectCommand(target: device.device, action: "pause")
+          OrfeoToastCenter.shared.show("Transferido desde \(device.name)", icon: "iphone.and.arrow.forward")
+        },
+        onPushToDevice: { device in
+          guard let song = currentNowPlayingSong else { return }
+          let sid = song.mediaFileId.isEmpty ? song.id : song.mediaFileId
+          let pos = viewModel.progressTracker.progress * max(0, viewModel.nowPlaying.duration)
+          AlbumService.shared.sendConnectCommand(
+            target: device.device,
+            action: "transfer",
+            songId: sid,
+            position: pos
+          ) { ok in
+            DispatchQueue.main.async {
+              if ok {
+                viewModel.pause()
+                OrfeoToastCenter.shared.show("Enviado a \(device.name)", icon: "desktopcomputer")
+              }
+            }
+          }
+        }
+      )
+    }
   }
 
   @ViewBuilder
@@ -814,6 +877,24 @@ struct PlayerView: View {
           Section("Odiseo") {
             Button {
               showOptionsSheet = false
+              DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                showCoverEditorSheet = true
+              }
+            } label: {
+              Label("Cambiar carátula / Editar info", systemImage: "photo.badge.checkmark")
+            }
+
+            Button {
+              showOptionsSheet = false
+              DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                showConnectSheet = true
+              }
+            } label: {
+              Label("Orfeo Connect (PC Ryzen)", systemImage: "hifispeaker.2")
+            }
+
+            Button {
+              showOptionsSheet = false
               replaceQueryText = "\(song.artist) - \(song.title)"
               showReplaceAlert = true
             } label: {
@@ -865,6 +946,17 @@ struct PlayerView: View {
           }
           .buttonStyle(.plain)
         }
+
+        Button {
+          OrfeoHaptics.light()
+          showConnectSheet = true
+        } label: {
+          Image(systemName: "desktopcomputer")
+            .font(.system(size: 16, weight: .semibold))
+            .foregroundColor(.white.opacity(0.85))
+            .frame(width: 30, height: 30)
+        }
+        .buttonStyle(.plain)
       }
 
       PlayerSleepBadge(tracker: viewModel.progressTracker, accent: accent)
@@ -1066,6 +1158,314 @@ struct PlayerView: View {
           }
         }
     )
+  }
+}
+
+// MARK: - Orfeo Cover & Metadata Editor Sheet
+private struct OrfeoCoverEditorSheet: View {
+  let song: Song
+  let accent: Color
+  let onApplied: () -> Void
+
+  @Environment(\.dismiss) private var dismiss
+  @State private var editTitle: String
+  @State private var editArtist: String
+  @State private var editAlbum: String
+  @State private var options: [AlbumService.OrfeoCoverOption] = []
+  @State private var selectedCoverURL: String = ""
+  @State private var isLoading = true
+  @State private var isApplying = false
+
+  init(song: Song, accent: Color, onApplied: @escaping () -> Void) {
+    self.song = song
+    self.accent = accent
+    self.onApplied = onApplied
+    _editTitle = State(initialValue: song.title)
+    _editArtist = State(initialValue: song.artist)
+    _editAlbum = State(initialValue: song.albumName)
+  }
+
+  private func searchCovers() {
+    isLoading = true
+    AlbumService.shared.searchOfficialCovers(
+      artist: editArtist, title: editTitle, album: editAlbum
+    ) { res in
+      DispatchQueue.main.async {
+        options = res
+        isLoading = false
+      }
+    }
+  }
+
+  var body: some View {
+    NavigationStack {
+      Form {
+        Section("Metadatos en Odiseo") {
+          TextField("Título", text: $editTitle)
+          TextField("Artista", text: $editArtist)
+          TextField("Álbum", text: $editAlbum)
+          Button {
+            searchCovers()
+          } label: {
+            Label("Volver a buscar carátulas oficiales", systemImage: "magnifyingglass")
+              .foregroundColor(accent)
+          }
+        }
+
+        Section("Carátulas oficiales (Apple Music / Deezer)") {
+          if isLoading {
+            HStack {
+              Spacer()
+              ProgressView("Buscando carátulas 1000×1000...")
+              Spacer()
+            }
+            .padding(.vertical, 16)
+          } else if options.isEmpty {
+            Text("No se encontraron coincidencias. Prueba ajustar el título o artista arriba.")
+              .font(.caption)
+              .foregroundColor(.secondary)
+          } else {
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+              ForEach(options) { opt in
+                let isSel = selectedCoverURL == opt.coverURL
+                Button {
+                  OrfeoHaptics.light()
+                  selectedCoverURL = isSel ? "" : opt.coverURL
+                } label: {
+                  VStack(alignment: .leading, spacing: 5) {
+                    AsyncImage(url: URL(string: opt.coverURL)) { phase in
+                      switch phase {
+                      case .success(let image):
+                        image.resizable().aspectRatio(1, contentMode: .fill)
+                      default:
+                        Color.white.opacity(0.08).aspectRatio(1, contentMode: .fill)
+                      }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(
+                      RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .stroke(isSel ? accent : Color.clear, lineWidth: 3)
+                    )
+                    Text(opt.source)
+                      .font(.caption2.weight(.bold))
+                      .foregroundColor(isSel ? accent : .secondary)
+                    Text(opt.album.isEmpty ? opt.title : opt.album)
+                      .font(.caption2)
+                      .foregroundColor(.primary)
+                      .lineLimit(1)
+                  }
+                }
+                .buttonStyle(.plain)
+              }
+            }
+            .padding(.vertical, 4)
+          }
+        }
+      }
+      .navigationTitle("Editar en Odiseo")
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button("Cerrar") { dismiss() }
+        }
+        ToolbarItem(placement: .confirmationAction) {
+          Button {
+            isApplying = true
+            let sid = song.mediaFileId.isEmpty ? song.id : song.mediaFileId
+            AlbumService.shared.applyOfficialCoverOrTags(
+              songId: sid,
+              coverURL: selectedCoverURL,
+              title: editTitle,
+              artist: editArtist,
+              album: editAlbum
+            ) { ok, msg in
+              DispatchQueue.main.async {
+                isApplying = false
+                if ok {
+                  onApplied()
+                  OrfeoToastCenter.shared.show(msg, icon: "checkmark.circle.fill")
+                  dismiss()
+                } else {
+                  OrfeoToastCenter.shared.show(msg, icon: "exclamationmark.triangle")
+                }
+              }
+            }
+          } label: {
+            if isApplying {
+              ProgressView()
+            } else {
+              Text("Guardar").fontWeight(.bold)
+            }
+          }
+          .disabled(isApplying)
+        }
+      }
+      .onAppear {
+        searchCovers()
+      }
+    }
+  }
+}
+
+// MARK: - Orfeo Connect Sheet (iPhone <-> PC Ryzen Handoff)
+private struct OrfeoConnectSheet: View {
+  let currentSong: Song?
+  let currentPosition: Double
+  let isPlaying: Bool
+  let accent: Color
+  let onPullFromDevice: (AlbumService.OrfeoConnectDevice) -> Void
+  let onPushToDevice: (AlbumService.OrfeoConnectDevice) -> Void
+
+  @Environment(\.dismiss) private var dismiss
+  @State private var devices: [AlbumService.OrfeoConnectDevice] = []
+  @State private var isLoading = true
+
+  private func refresh() {
+    isLoading = true
+    AlbumService.shared.fetchConnectDevices { list in
+      DispatchQueue.main.async {
+        devices = list.filter { $0.device != "iphone" }
+        isLoading = false
+      }
+    }
+  }
+
+  var body: some View {
+    NavigationStack {
+      List {
+        Section {
+          HStack(spacing: 12) {
+            Image(systemName: "iphone")
+              .font(.title2)
+              .foregroundColor(accent)
+            VStack(alignment: .leading, spacing: 2) {
+              Text("Este iPhone")
+                .font(.headline)
+              if let s = currentSong {
+                Text("\(s.title) — \(s.artist)")
+                  .font(.caption)
+                  .foregroundColor(.secondary)
+                  .lineLimit(1)
+              } else {
+                Text("Sin reproducción activa")
+                  .font(.caption)
+                  .foregroundColor(.secondary)
+              }
+            }
+          }
+        } header: {
+          Text("Dispositivo actual")
+        }
+
+        Section("Otros dispositivos en Tailscale") {
+          if isLoading {
+            HStack {
+              Spacer()
+              ProgressView("Buscando PC Ryzen...")
+              Spacer()
+            }
+          } else if devices.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+              Label("No se detectó Orfeo Desktop abierto", systemImage: "desktopcomputer.trianglebadge.exclamationmark")
+                .font(.subheadline.weight(.semibold))
+              Text("Abre Orfeo en tu PC Ryzen (Snow) para controlar su reproducción o transferir música al instante.")
+                .font(.caption)
+                .foregroundColor(.secondary)
+            }
+            .padding(.vertical, 6)
+          } else {
+            ForEach(devices) { dev in
+              VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                  Image(systemName: "desktopcomputer")
+                    .font(.title3)
+                    .foregroundColor(accent)
+                  VStack(alignment: .leading, spacing: 2) {
+                    Text(dev.name)
+                      .font(.subheadline.weight(.bold))
+                    Text(dev.title.isEmpty ? "En espera" : "\(dev.title) — \(dev.artist)")
+                      .font(.caption)
+                      .foregroundColor(.secondary)
+                      .lineLimit(1)
+                  }
+                  Spacer()
+                  Circle()
+                    .fill(dev.isPlaying ? Color.green : Color.orange)
+                    .frame(width: 8, height: 8)
+                }
+
+                HStack(spacing: 16) {
+                  Button {
+                    AlbumService.shared.sendConnectCommand(target: dev.device, action: "prev")
+                  } label: {
+                    Image(systemName: "backward.fill")
+                  }
+                  Button {
+                    AlbumService.shared.sendConnectCommand(target: dev.device, action: "toggle")
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { refresh() }
+                  } label: {
+                    Image(systemName: dev.isPlaying ? "pause.circle.fill" : "play.circle.fill")
+                      .font(.title2)
+                      .foregroundColor(accent)
+                  }
+                  Button {
+                    AlbumService.shared.sendConnectCommand(target: dev.device, action: "next")
+                  } label: {
+                    Image(systemName: "forward.fill")
+                  }
+                  Spacer()
+                  if currentSong != nil {
+                    Button {
+                      onPushToDevice(dev)
+                      dismiss()
+                    } label: {
+                      Text("Enviar aquí")
+                        .font(.caption.weight(.bold))
+                        .foregroundColor(.black)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Capsule().fill(accent))
+                    }
+                    .buttonStyle(.plain)
+                  }
+                  if !dev.songId.isEmpty {
+                    Button {
+                      onPullFromDevice(dev)
+                      dismiss()
+                    } label: {
+                      Text("Traer al iPhone")
+                        .font(.caption.weight(.bold))
+                        .foregroundColor(accent)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Capsule().stroke(accent, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                  }
+                }
+                .buttonStyle(.borderless)
+              }
+              .padding(.vertical, 4)
+            }
+          }
+        }
+      }
+      .navigationTitle("Orfeo Connect")
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button("Cerrar") { dismiss() }
+        }
+        ToolbarItem(placement: .primaryAction) {
+          Button { refresh() } label: {
+            Image(systemName: "arrow.clockwise")
+          }
+        }
+      }
+      .onAppear {
+        refresh()
+      }
+    }
   }
 }
 
