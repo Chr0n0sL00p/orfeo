@@ -204,13 +204,13 @@ class LRCLIBService {
     APIManager.shared.externalRequest(
       url: "\(baseURL)/api/search",
       parameters: ["q": query]
-    ) { (response: DataResponse<[LRCLIBLyrics], AFError>) in
+    ) { [weak self] (response: DataResponse<[LRCLIBLyrics], AFError>) in
       switch response.result {
       case .success(let results):
         if let best = results.first(where: { !($0.syncedLyrics ?? "").isEmpty })
           ?? results.first(where: { !($0.plainLyrics ?? "").isEmpty })
         {
-          self.saveCachedLyrics(best, artistName: artistName, trackName: trackName)
+          self?.saveCachedLyrics(best, artistName: artistName, trackName: trackName)
           completion(.success(best))
         } else {
           completion(.failure(AFError.responseValidationFailed(reason: .dataFileNil)))

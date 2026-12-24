@@ -816,7 +816,7 @@ struct HomeView: View {
       connectionState == .online
     else { return }
     let maxBytes = Int64(UserDefaultsManager.travelModeMaxGB * 1_073_741_824.0)
-    let currentBytes = AlbumService.shared.calculateOfflineStorageBytes().downloads
+    let currentBytes = AlbumService.shared.computeLocalStorageBytes().downloads
     guard currentBytes < maxBytes else { return }
     let downloadedIds = Set(AlbumService.shared.getAllDownloadedSongs().map { $0.mediaFileId.isEmpty ? $0.id : $0.mediaFileId })
     let missing = albumViewModel.starredSongs.filter { s in
