@@ -643,52 +643,18 @@ struct PlayerView: View {
     .sheet(isPresented: $showConnectSheet) {
       OrfeoConnectSheet(
         currentSong: currentNowPlayingSong,
-        currentPosition: viewModel.progressTracker.progress * max(0, viewModel.nowPlaying.duration),
-        isPlaying: viewModel.isPlaying,
+        activeRemoteDevice: viewModel.remoteConnectDevice,
+        externalOutputName: viewModel.externalOutputName,
         accent: accent,
-        onPullFromDevice: { device in
-          guard !device.songId.isEmpty else { return }
-          let song = Song(
-            id: device.songId,
-            title: device.title.isEmpty ? "Pista" : device.title,
-            albumId: "",
-            albumName: "",
-            artist: device.artist.isEmpty ? "Artista" : device.artist,
-            trackNumber: 0,
-            discNumber: 0,
-            bitRate: 0,
-            sampleRate: 0,
-            suffix: "flac",
-            duration: device.duration,
-            mediaFileId: device.songId
-          )
-          let col = SongCollection(id: "connect-handoff", name: device.name, songs: [song])
-          viewModel.playBySong(idx: 0, item: col, isFromLocal: false)
-          if device.duration > 1 && device.position > 1 {
-            let targetFrac = min(0.98, max(0.0, device.position / device.duration))
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-              viewModel.seek(to: targetFrac)
-            }
-          }
-          AlbumService.shared.sendConnectCommand(target: device.device, action: "pause")
-          OrfeoToastCenter.shared.show("Transferido desde \(device.name)", icon: "iphone.and.arrow.forward")
+        onSelectThisIphone: {
+          viewModel.disconnectRemoteDevice(pullPlaybackToIphone: true)
         },
-        onPushToDevice: { device in
-          guard let song = currentNowPlayingSong else { return }
-          let sid = song.mediaFileId.isEmpty ? song.id : song.mediaFileId
-          let pos = viewModel.progressTracker.progress * max(0, viewModel.nowPlaying.duration)
-          AlbumService.shared.sendConnectCommand(
-            target: device.device,
-            action: "transfer",
-            songId: sid,
-            position: pos
-          ) { ok in
-            DispatchQueue.main.async {
-              if ok {
-                viewModel.pause()
-                OrfeoToastCenter.shared.show("Enviado a \(device.name)", icon: "desktopcomputer")
-              }
-            }
+        onConnectDevice: { device in
+          viewModel.connectToRemoteDevice(device, transferCurrentSong: currentNowPlayingSong != nil)
+        },
+        onOpenAirPlayPicker: {
+          DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            airPlayPickerRef.presentPicker()
           }
         }
       )
@@ -921,43 +887,54 @@ struct PlayerView: View {
     let isQueueDisabled = viewModel.isLiveRadio
 
     HStack(spacing: 14) {
-      HStack(spacing: 6) {
-        AirPlayRoutePicker(
-          tintColor: UIColor.white,
-          activeTintColor: UIColor.white,
-          pickerRef: airPlayPickerRef
-        )
-        .frame(width: 32, height: 32)
-        .background {
-          if viewModel.externalOutputName != nil {
-            AirPlayActiveCircle()
-          }
-        }
+      // Unified Spotify-Connect-style Devices button (PC Ryzen + AirPlay/Bluetooth)
+      Button {
+        OrfeoHaptics.light()
+        showConnectSheet = true
+      } label: {
+        HStack(spacing: 6) {
+          Image(systemName: viewModel.remoteConnectDevice != nil ? "hifispeaker.and.arrow.forward.fill" : "airplayaudio")
+            .font(.system(size: 16, weight: .semibold))
+            .foregroundColor(
+              viewModel.remoteConnectDevice != nil
+                ? Color(red: 0.25, green: 0.85, blue: 0.55)
+                : (viewModel.externalOutputName != nil ? accent : .white.opacity(0.9))
+            )
 
-        if let outputName = viewModel.externalOutputName {
-          Button {
-            airPlayPickerRef.presentPicker()
-          } label: {
+          if let remote = viewModel.remoteConnectDevice {
+            Text(remote.name)
+              .font(.system(size: 11.5, weight: .bold))
+              .foregroundColor(Color(red: 0.25, green: 0.85, blue: 0.55))
+              .lineLimit(1)
+          } else if let outputName = viewModel.externalOutputName {
             Text(outputName)
               .foregroundColor(.white.opacity(0.9))
               .customFont(.caption2)
               .fontWeight(.semibold)
               .lineLimit(1)
           }
-          .buttonStyle(.plain)
         }
-
-        Button {
-          OrfeoHaptics.light()
-          showConnectSheet = true
-        } label: {
-          Image(systemName: "desktopcomputer")
-            .font(.system(size: 16, weight: .semibold))
-            .foregroundColor(.white.opacity(0.85))
-            .frame(width: 30, height: 30)
-        }
-        .buttonStyle(.plain)
+        .padding(.horizontal, viewModel.remoteConnectDevice != nil ? 10 : 6)
+        .padding(.vertical, 6)
+        .background(
+          Capsule().fill(
+            viewModel.remoteConnectDevice != nil
+              ? Color(red: 0.25, green: 0.85, blue: 0.55).opacity(0.18)
+              : Color.clear
+          )
+        )
       }
+      .buttonStyle(.plain)
+      .background(
+        AirPlayRoutePicker(
+          tintColor: UIColor.clear,
+          activeTintColor: UIColor.clear,
+          pickerRef: airPlayPickerRef
+        )
+        .frame(width: 1, height: 1)
+        .opacity(0.01)
+        .allowsHitTesting(false)
+      )
 
       PlayerSleepBadge(tracker: viewModel.progressTracker, accent: accent)
 
@@ -1307,14 +1284,15 @@ private struct OrfeoCoverEditorSheet: View {
   }
 }
 
-// MARK: - Orfeo Connect Sheet (iPhone <-> PC Ryzen Handoff)
+// MARK: - Orfeo Connect Sheet (Spotify Connect style: iPhone <-> PC Ryzen + AirPlay/Bluetooth)
 private struct OrfeoConnectSheet: View {
   let currentSong: Song?
-  let currentPosition: Double
-  let isPlaying: Bool
+  let activeRemoteDevice: AlbumService.OrfeoConnectDevice?
+  let externalOutputName: String?
   let accent: Color
-  let onPullFromDevice: (AlbumService.OrfeoConnectDevice) -> Void
-  let onPushToDevice: (AlbumService.OrfeoConnectDevice) -> Void
+  let onSelectThisIphone: () -> Void
+  let onConnectDevice: (AlbumService.OrfeoConnectDevice) -> Void
+  let onOpenAirPlayPicker: () -> Void
 
   @Environment(\.dismiss) private var dismiss
   @State private var devices: [AlbumService.OrfeoConnectDevice] = []
@@ -1334,30 +1312,48 @@ private struct OrfeoConnectSheet: View {
     NavigationStack {
       List {
         Section {
-          HStack(spacing: 12) {
-            Image(systemName: "iphone")
-              .font(.title2)
-              .foregroundColor(accent)
-            VStack(alignment: .leading, spacing: 2) {
-              Text("Este iPhone")
-                .font(.headline)
-              if let s = currentSong {
-                Text("\(s.title) — \(s.artist)")
-                  .font(.caption)
-                  .foregroundColor(.secondary)
-                  .lineLimit(1)
-              } else {
-                Text("Sin reproducción activa")
-                  .font(.caption)
-                  .foregroundColor(.secondary)
+          Button {
+            if activeRemoteDevice != nil {
+              onSelectThisIphone()
+            }
+            dismiss()
+          } label: {
+            HStack(spacing: 12) {
+              Image(systemName: "iphone")
+                .font(.title2)
+                .foregroundColor(activeRemoteDevice == nil ? Color(red: 0.25, green: 0.85, blue: 0.55) : .secondary)
+              VStack(alignment: .leading, spacing: 2) {
+                Text("Este iPhone")
+                  .font(.headline)
+                  .foregroundColor(.primary)
+                if activeRemoteDevice != nil {
+                  Text("Toca para traer la música a este iPhone")
+                    .font(.caption)
+                    .foregroundColor(accent)
+                } else if let s = currentSong {
+                  Text("\(s.title) — \(s.artist)")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+                } else {
+                  Text("Reproduciendo localmente")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                }
+              }
+              Spacer()
+              if activeRemoteDevice == nil {
+                Image(systemName: "checkmark.circle.fill")
+                  .foregroundColor(Color(red: 0.25, green: 0.85, blue: 0.55))
               }
             }
           }
+          .buttonStyle(.plain)
         } header: {
           Text("Dispositivo actual")
         }
 
-        Section("Otros dispositivos en Tailscale") {
+        Section("Dispositivos Orfeo (Spotify Connect)") {
           if isLoading {
             HStack {
               Spacer()
@@ -1366,91 +1362,80 @@ private struct OrfeoConnectSheet: View {
             }
           } else if devices.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-              Label("No se detectó Orfeo Desktop abierto", systemImage: "desktopcomputer.trianglebadge.exclamationmark")
+              Label("No se detectó Orfeo PC abierto", systemImage: "desktopcomputer.trianglebadge.exclamationmark")
                 .font(.subheadline.weight(.semibold))
-              Text("Abre Orfeo en tu PC Ryzen (Snow) para controlar su reproducción o transferir música al instante.")
+              Text("Abre Orfeo en tu PC Ryzen (Snow) para conectarte y controlarlo directo desde el reproductor.")
                 .font(.caption)
                 .foregroundColor(.secondary)
             }
             .padding(.vertical, 6)
           } else {
             ForEach(devices) { dev in
-              VStack(alignment: .leading, spacing: 10) {
-                HStack {
+              let isConnected = activeRemoteDevice?.device == dev.device
+              Button {
+                onConnectDevice(dev)
+                dismiss()
+              } label: {
+                HStack(spacing: 12) {
                   Image(systemName: "desktopcomputer")
-                    .font(.title3)
-                    .foregroundColor(accent)
-                  VStack(alignment: .leading, spacing: 2) {
+                    .font(.title2)
+                    .foregroundColor(isConnected ? Color(red: 0.25, green: 0.85, blue: 0.55) : accent)
+                  VStack(alignment: .leading, spacing: 3) {
                     Text(dev.name)
                       .font(.subheadline.weight(.bold))
-                    Text(dev.title.isEmpty ? "En espera" : "\(dev.title) — \(dev.artist)")
-                      .font(.caption)
-                      .foregroundColor(.secondary)
-                      .lineLimit(1)
+                      .foregroundColor(isConnected ? Color(red: 0.25, green: 0.85, blue: 0.55) : .primary)
+                    Text(
+                      isConnected
+                        ? "Conectado · Controla desde el reproductor"
+                        : (dev.title.isEmpty ? "Toca para conectar y reproducir aquí" : "\(dev.title) — \(dev.artist)")
+                    )
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
                   }
                   Spacer()
-                  Circle()
-                    .fill(dev.isPlaying ? Color.green : Color.orange)
-                    .frame(width: 8, height: 8)
-                }
-
-                HStack(spacing: 16) {
-                  Button {
-                    AlbumService.shared.sendConnectCommand(target: dev.device, action: "prev")
-                  } label: {
-                    Image(systemName: "backward.fill")
-                  }
-                  Button {
-                    AlbumService.shared.sendConnectCommand(target: dev.device, action: "toggle")
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { refresh() }
-                  } label: {
-                    Image(systemName: dev.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                      .font(.title2)
+                  if isConnected {
+                    Image(systemName: "checkmark.circle.fill")
+                      .foregroundColor(Color(red: 0.25, green: 0.85, blue: 0.55))
+                  } else {
+                    Image(systemName: "arrow.right.circle.fill")
                       .foregroundColor(accent)
                   }
-                  Button {
-                    AlbumService.shared.sendConnectCommand(target: dev.device, action: "next")
-                  } label: {
-                    Image(systemName: "forward.fill")
-                  }
-                  Spacer()
-                  if currentSong != nil {
-                    Button {
-                      onPushToDevice(dev)
-                      dismiss()
-                    } label: {
-                      Text("Enviar aquí")
-                        .font(.caption.weight(.bold))
-                        .foregroundColor(.black)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(Capsule().fill(accent))
-                    }
-                    .buttonStyle(.plain)
-                  }
-                  if !dev.songId.isEmpty {
-                    Button {
-                      onPullFromDevice(dev)
-                      dismiss()
-                    } label: {
-                      Text("Traer al iPhone")
-                        .font(.caption.weight(.bold))
-                        .foregroundColor(accent)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(Capsule().stroke(accent, lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
-                  }
                 }
-                .buttonStyle(.borderless)
+                .padding(.vertical, 4)
               }
-              .padding(.vertical, 4)
+              .buttonStyle(.plain)
             }
           }
         }
+
+        Section("AirPlay y Bluetooth") {
+          Button {
+            dismiss()
+            onOpenAirPlayPicker()
+          } label: {
+            HStack(spacing: 12) {
+              Image(systemName: "airplayaudio")
+                .font(.title3)
+                .foregroundColor(accent)
+              VStack(alignment: .leading, spacing: 2) {
+                Text("AirPlay y Bluetooth")
+                  .font(.subheadline.weight(.semibold))
+                  .foregroundColor(.primary)
+                Text(externalOutputName ?? "Audífonos, parlantes o dispositivos iOS")
+                  .font(.caption)
+                  .foregroundColor(.secondary)
+              }
+              Spacer()
+              Image(systemName: "chevron.right")
+                .font(.caption)
+                .foregroundColor(.secondary)
+            }
+          }
+          .buttonStyle(.plain)
+        }
       }
-      .navigationTitle("Orfeo Connect")
+      .navigationTitle("Conectar a un dispositivo")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {

@@ -84,6 +84,8 @@ class PlayerViewModel: ObservableObject {
   @Published var isShuffling: Bool = false
   @Published var isPlaying: Bool = false
   @Published var isLyricsMode: Bool = false
+  @Published var remoteConnectDevice: AlbumService.OrfeoConnectDevice? = nil
+  private var remotePollTimer: Timer?
 
   @Published var lyrics: [LyricsLine] = []
   @Published var isLoadingLyrics: Bool = false
@@ -1634,6 +1636,14 @@ class PlayerViewModel: ObservableObject {
   }
 
   func play() {
+    if let remote = remoteConnectDevice {
+      self.isPlaying = true
+      AlbumService.shared.sendConnectCommand(target: remote.device, action: "play")
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+        self?.pollRemoteConnectOnce()
+      }
+      return
+    }
     if self.isFinished {
       self.stop()
       self.updateNowPlayingInfo(progress: self.progress, rate: 0.0)
@@ -1663,6 +1673,14 @@ class PlayerViewModel: ObservableObject {
   }
 
   func pause() {
+    if let remote = remoteConnectDevice {
+      self.isPlaying = false
+      AlbumService.shared.sendConnectCommand(target: remote.device, action: "pause")
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+        self?.pollRemoteConnectOnce()
+      }
+      return
+    }
     cancelCrossfade()
     player?.pause()
 
@@ -1683,6 +1701,16 @@ class PlayerViewModel: ObservableObject {
   }
 
   func seek(to progress: Double) {
+    if let remote = remoteConnectDevice {
+      let clamped = progress.isFinite ? min(max(progress, 0), 1) : 0
+      let dur = remote.duration > 1 ? remote.duration : totalDuration
+      let targetSeconds = (dur.isFinite && dur > 0) ? clamped * dur : 0
+      self.progressTracker.progress = clamped
+      self.progressTracker.currentTimeString = timeString(for: targetSeconds)
+      AlbumService.shared.sendConnectCommand(
+        target: remote.device, action: "seek", position: targetSeconds)
+      return
+    }
     if isLiveRadio {
       return
     }
@@ -1805,6 +1833,22 @@ class PlayerViewModel: ObservableObject {
   }
 
   func playBySong<T: Playable>(idx: Int, item: T, isFromLocal: Bool) {
+    if let remote = remoteConnectDevice, item.songs.indices.contains(idx) {
+      let picked = item.songs[idx]
+      let sid = picked.mediaFileId.isEmpty ? picked.id : picked.mediaFileId
+      self.isPlaying = true
+      self.shouldHidePlayer = false
+      self.progressTracker.progress = 0
+      self.progressTracker.currentTimeString = "00:00"
+      self.progressTracker.totalTimeString = timeString(for: picked.duration)
+      AlbumService.shared.sendConnectCommand(
+        target: remote.device, action: "transfer", songId: sid, position: 0)
+      OrfeoToastCenter.shared.show("Reproduciendo en \(remote.name)", icon: "desktopcomputer")
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+        self?.pollRemoteConnectOnce()
+      }
+      return
+    }
     let queue = PlaybackService.shared.addToQueue(item: item, isFromLocal: isFromLocal)
 
     self.addToQueue(idx: idx, item: queue)
@@ -2244,6 +2288,13 @@ class PlayerViewModel: ObservableObject {
   }
 
   func prevSong() {
+    if let remote = remoteConnectDevice {
+      AlbumService.shared.sendConnectCommand(target: remote.device, action: "prev")
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in
+        self?.pollRemoteConnectOnce()
+      }
+      return
+    }
     // Regla estándar Apple Music / Spotify: si llevas > 3s, reinicia la canción actual.
     let elapsed = CMTimeGetSeconds(player?.currentTime() ?? .zero)
     if elapsed.isFinite && elapsed > 3.0 && !isLiveRadio {
@@ -2269,6 +2320,13 @@ class PlayerViewModel: ObservableObject {
   }
 
   func nextSong(isUserInitiated: Bool = true) {
+    if let remote = remoteConnectDevice {
+      AlbumService.shared.sendConnectCommand(target: remote.device, action: "next")
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in
+        self?.pollRemoteConnectOnce()
+      }
+      return
+    }
     // FLO-3: debounce automático de 0.8s solo para eventos de fin de pista;
     // toques manuales del usuario responden al instante (protección mínima de 0.12s).
     let threshold = isUserInitiated ? 0.12 : nextSongDebounce
@@ -2615,7 +2673,128 @@ class PlayerViewModel: ObservableObject {
     }
   }
 
+  // MARK: - Orfeo Connect (Spotify Connect Remote Mode)
+
+  func connectToRemoteDevice(
+    _ device: AlbumService.OrfeoConnectDevice,
+    transferCurrentSong: Bool = true
+  ) {
+    // Pause local audio immediately without triggering remote pause
+    cancelCrossfade()
+    player?.pause()
+
+    let currentSid = nowPlaying.id ?? ""
+    let currentPos = progressTracker.progress * max(0, nowPlaying.duration)
+
+    self.remoteConnectDevice = device
+    self.shouldHidePlayer = false
+
+    if transferCurrentSong && !currentSid.isEmpty {
+      self.isPlaying = true
+      AlbumService.shared.sendConnectCommand(
+        target: device.device,
+        action: "transfer",
+        songId: currentSid,
+        position: currentPos
+      ) { ok in
+        DispatchQueue.main.async {
+          if ok {
+            OrfeoToastCenter.shared.show("Conectado a \(device.name)", icon: "desktopcomputer")
+          }
+        }
+      }
+    } else {
+      self.isPlaying = device.isPlaying
+      if device.duration > 1 {
+        self.progressTracker.progress = min(1.0, max(0.0, device.position / device.duration))
+        self.progressTracker.currentTimeString = timeString(for: device.position)
+        self.progressTracker.totalTimeString = timeString(for: device.duration)
+      }
+      OrfeoToastCenter.shared.show("Controlando \(device.name)", icon: "desktopcomputer")
+    }
+
+    startRemoteConnectPolling()
+  }
+
+  func disconnectRemoteDevice(pullPlaybackToIphone: Bool = true) {
+    guard let dev = remoteConnectDevice else { return }
+    remotePollTimer?.invalidate()
+    remotePollTimer = nil
+    self.remoteConnectDevice = nil
+
+    guard pullPlaybackToIphone, !dev.songId.isEmpty else {
+      OrfeoToastCenter.shared.show("Desconectado de \(dev.name)", icon: "iphone")
+      return
+    }
+
+    AlbumService.shared.sendConnectCommand(target: dev.device, action: "pause")
+    let song = Song(
+      id: dev.songId,
+      title: dev.title.isEmpty ? "Pista" : dev.title,
+      albumId: "",
+      albumName: "",
+      artist: dev.artist.isEmpty ? "Artista" : dev.artist,
+      trackNumber: 0,
+      discNumber: 0,
+      bitRate: 0,
+      sampleRate: 0,
+      suffix: "flac",
+      duration: dev.duration,
+      mediaFileId: dev.songId
+    )
+    let col = SongCollection(id: "connect-handoff", name: dev.name, songs: [song])
+    self.playBySong(idx: 0, item: col, isFromLocal: false)
+    if dev.duration > 1 && dev.position > 1 {
+      let targetFrac = min(0.98, max(0.0, dev.position / dev.duration))
+      DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+        self?.seek(to: targetFrac)
+      }
+    }
+    OrfeoToastCenter.shared.show("Reproduciendo en Este iPhone", icon: "iphone")
+  }
+
+  private func startRemoteConnectPolling() {
+    remotePollTimer?.invalidate()
+    remotePollTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+      self?.pollRemoteConnectOnce()
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+      self?.pollRemoteConnectOnce()
+    }
+  }
+
+  func pollRemoteConnectOnce() {
+    guard let currentRemote = remoteConnectDevice else { return }
+    AlbumService.shared.fetchConnectDevices { [weak self] list in
+      DispatchQueue.main.async {
+        guard let self = self, let active = self.remoteConnectDevice else { return }
+        guard let updated = list.first(where: { $0.device == currentRemote.device }) else {
+          return
+        }
+        self.remoteConnectDevice = updated
+        self.isPlaying = updated.isPlaying
+        if !self.progressTracker.isSeeking && updated.duration > 1 {
+          self.progressTracker.progress = min(1.0, max(0.0, updated.position / updated.duration))
+          self.progressTracker.currentTimeString = self.timeString(for: updated.position)
+          self.progressTracker.totalTimeString = self.timeString(for: updated.duration)
+        }
+        // Keep nowPlaying label synced when PC advances to another track
+        let currentSid = self.nowPlaying.id ?? ""
+        if !updated.songId.isEmpty && updated.songId != currentSid && active.device == updated.device {
+          if let entity = self.queue.indices.contains(self.activeQueueIdx) ? self.queue[self.activeQueueIdx] : nil {
+            entity.songName = updated.title
+            entity.artistName = updated.artist
+            entity.duration = updated.duration
+            entity.id = updated.songId
+            self.objectWillChange.send()
+          }
+        }
+      }
+    }
+  }
+
   deinit {
+    remotePollTimer?.invalidate()
     removePlayerItemObservers()
     playerItemObservation?.cancel()
     currentItemObservation?.cancel()
