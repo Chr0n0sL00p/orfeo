@@ -8,9 +8,13 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: build-orfeo-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-ipa:
-    runs-on: macos-15
+    runs-on: macos-14
     steps:
       - name: Checkout Orfeo
         uses: actions/checkout@v4
@@ -22,9 +26,17 @@ jobs:
           sudo xcode-select -s "$XCODE_APP/Contents/Developer"
           xcodebuild -version
 
+      - name: Cache Swift Packages
+        uses: actions/cache@v4
+        with:
+          path: build/SourcePackages
+          key: ${{ runner.os }}-spm-${{ hashFiles('**/Package.resolved') }}
+          restore-keys: |
+            ${{ runner.os }}-spm-
+
       - name: Resolve Swift Packages
         run: |
-          xcodebuild -resolvePackageDependencies -project flo.xcodeproj -scheme flo
+          xcodebuild -resolvePackageDependencies -project flo.xcodeproj -scheme flo -clonedSourcePackagesDirPath build/SourcePackages
 
       - name: Build Orfeo.app (Release, unsigned & Sideloadly-ready)
         run: |
@@ -34,6 +46,7 @@ jobs:
             -configuration Release \
             -destination "generic/platform=iOS" \
             -derivedDataPath build \
+            -clonedSourcePackagesDirPath build/SourcePackages \
             MARKETING_VERSION="2.6.${{ github.run_number }}" \
             CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
             CODE_SIGNING_ALLOWED=NO \
